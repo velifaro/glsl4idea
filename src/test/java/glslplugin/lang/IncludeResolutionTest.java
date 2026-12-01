@@ -11,6 +11,7 @@ import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.newvfs.impl.VfsRootAccess;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
+import com.intellij.psi.PsiManager;
 import com.intellij.psi.PsiReference;
 import com.intellij.psi.ResolveState;
 import com.intellij.psi.scope.PsiScopeProcessor;
@@ -239,6 +240,94 @@ public class IncludeResolutionTest extends LightGLSLTestCase {
 
         assertHeaderNavigation(header, "material_s");
         assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR));
+    }
+
+    public void testTopLevelDeclarationMacroFromSharedHeader() {
+        myFixture.addFileToProject("shared/std140.h", """
+                #define ALIGN_STD140_STRUCT
+                #define F32_MAT4 mat4
+                #define STD140S(type, name) type name
+                """);
+        myFixture.addFileToProject("shared/vr.h", """
+                #define VR_MULTIVIEW_DECL_UBO(type, name) type name
+                #define VR_MULTIVIEW_UNIFORM_NAME(name) name
+                """);
+        PsiFile header = myFixture.addFileToProject("brushes/brushes_ubos.h", """
+                #ifndef BRUSHES_BRUSH_UBO_H
+                #define BRUSHES_BRUSH_UBO_H
+                #ifdef __cplusplus
+                #include "swgl/std140_types.hpp"
+                #else
+                #include "../shared/std140.h"
+                #include "../shared/vr.h"
+                #endif
+                struct ALIGN_STD140_STRUCT brushes_ubo_s {
+                    STD140S(F32_MAT4, relative_to_eye_view_proj_mat);
+                };
+                #define MULTIVIEW_BRUSHES_UBO(binding_slot, name) layout(std140, binding = binding_slot) uniform BrushPerFrameDataUBO { VR_MULTIVIEW_DECL_UBO(brushes_ubo_s, VR_MULTIVIEW_UNIFORM_NAME(name)); };
+                #endif
+                """);
+        configureProjectShaderFile("surface.frag", """
+                #version 440 core
+                #include "brushes/brushes_ubos.h"
+                MULTIVIEW_BRUS<caret>HES_UBO(0, constants)
+                void main() {}
+                """);
+
+        assertHeaderNavigation(header, "MULTIVIEW_BRUSHES_UBO");
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR));
+    }
+
+    public void testGotoMacroInsideSharedHeaderDefine() throws Exception {
+        Path directory = Files.createTempDirectory("glsl-include-macro-navigation");
+        GLSLIncludeAliases settings = GLSLIncludeAliases.getInstance(getProject());
+        Map<String, String> originalAliases = settings.getAliases();
+        try {
+            Path header = Files.createDirectories(directory.resolve("shared")).resolve("vr.h");
+            Files.writeString(header, """
+                    #ifdef __cplusplus
+                    namespace st {}
+                    #else
+                    #define VR_MULTIVIEW_UNIFORM_NAME(name) MULTIVIEW_##name
+                    #define VR_MULTIVIEW_DECL_UBO(type, name) type name[$VR_VIEW_COUNT]
+                    #endif
+                    """);
+            VfsRootAccess.allowRootAccess(getTestRootDisposable(), directory.toString());
+            var targetFile = LocalFileSystem.getInstance().refreshAndFindFileByNioFile(header);
+            assertNotNull(targetFile);
+            PsiFile targetHeader = PsiManager.getInstance(getProject()).findFile(targetFile);
+            assertNotNull(targetHeader);
+            settings.setAliases(Map.of("$res$", directory.toString()));
+
+            PsiFile source = myFixture.configureByText("brushes_ubos.h", """
+                    #ifndef __cplusplus
+                    #include "$res$/shared/vr.h"
+                    #endif
+                    #define MULTIVIEW_BRUSHES_UBO(binding_slot, name) \\
+                        layout(std140, binding = binding_slot) uniform BrushPerFrameDataUBO { \\
+                            VR_MULTIVIEW_DECL_<caret>UBO(brushes_ubo_s, VR_MULTIVIEW_UNIFORM_NAME(name)); \\
+                        };
+                    """);
+            assertFalse(source instanceof GLSLFile);
+            assertHeaderNavigation(targetHeader, "VR_MULTIVIEW_DECL_UBO");
+            int nestedOffset = source.getText().indexOf("VR_MULTIVIEW_UNIFORM_NAME");
+            myFixture.getEditor().getCaretModel().moveToOffset(nestedOffset + 1);
+            assertHeaderNavigation(targetHeader, "VR_MULTIVIEW_UNIFORM_NAME");
+        } finally {
+            settings.setAliases(originalAliases);
+            FileUtil.delete(directory.toFile());
+        }
+    }
+
+    public void testUndefinedTopLevelCallStillReportsAnError() {
+        myFixture.configureByText(GLSLFileType.INSTANCE, """
+                ordinary_call(0, constants);
+                void main() {}
+                """);
+
+        var errors = myFixture.doHighlighting(HighlightSeverity.ERROR);
+        assertEquals(errors.toString(), 1, errors.size());
+        assertEquals("Only macro invocations are allowed at file scope.", errors.get(0).getDescription());
     }
 
     public void testCyclicIncludesDoNotReenterFilesDuringDeclarationWalk() {

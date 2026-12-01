@@ -420,6 +420,15 @@ public class GLSLParsing extends GLSLParsingBase {
             return true;
         }
 
+        // A definition from an include is resolved by PSI after parsing. Preserve a
+        // standalone invocation so it can resolve as a declaration-producing macro.
+        if (getTokenType() == IDENTIFIER && lookAhead(1) == LEFT_PAREN) {
+            mark.drop();
+            parseFunctionCall();
+            tryMatch(SEMICOLON);
+            return true;
+        }
+
         parseQualifierList(true);
 
         if (getTokenType() == IDENTIFIER && lookAhead(1) == LEFT_BRACE) { // interface block

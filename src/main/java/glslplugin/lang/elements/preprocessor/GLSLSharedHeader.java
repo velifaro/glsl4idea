@@ -16,10 +16,10 @@ import org.jetbrains.annotations.NotNull;
 import java.util.ArrayDeque;
 import java.util.Deque;
 
-final class GLSLSharedHeader {
+public final class GLSLSharedHeader {
     private GLSLSharedHeader() {}
 
-    static @NotNull GLSLFile parse(@NotNull PsiFile header) {
+    public static @NotNull GLSLFile parse(@NotNull PsiFile header) {
         return CachedValuesManager.getCachedValue(header, () -> {
             String text = shaderSource(header.getViewProvider().getContents());
             GLSLFile parsed = (GLSLFile) PsiFileFactory.getInstance(header.getProject())

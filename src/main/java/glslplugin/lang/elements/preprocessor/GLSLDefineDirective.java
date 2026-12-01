@@ -44,6 +44,28 @@ public class GLSLDefineDirective extends GLSLPreprocessorDirective implements GL
         return identifier != null ? identifier.getTextOffset() : super.getTextOffset();
     }
 
+    /** Resolve an identifier in the replacement text, excluding formal parameters. */
+    public @Nullable GLSLDefineDirective resolveBodyMacro(@NotNull PsiElement identifier) {
+        if (identifier.getNode().getElementType() != GLSLTokenTypes.IDENTIFIER
+                && !(identifier instanceof GLSLRedefinedToken)) return null;
+
+        PsiElement name = getNameIdentifier();
+        if (name == null || identifier.getTextOffset() < name.getTextRange().getEndOffset()) return null;
+
+        String referencedName = GLSLElement.text(identifier);
+        if (referencedName == null) return null;
+        PsiElement next = name.getNextSibling();
+        if (next != null && next.getNode().getElementType() == GLSLTokenTypes.LEFT_PAREN
+                && next.getTextOffset() == name.getTextRange().getEndOffset()) {
+            while (next != null && next.getNode().getElementType() != GLSLTokenTypes.RIGHT_PAREN) {
+                if (referencedName.equals(GLSLElement.text(next))) return null;
+                next = next.getNextSibling();
+            }
+            if (next == null || identifier.getTextOffset() < next.getTextRange().getEndOffset()) return null;
+        }
+        return findActiveDefinitionBefore(identifier, referencedName);
+    }
+
     public static @Nullable GLSLDefineDirective findActiveDefinitionBefore(@NotNull PsiElement origin, @NotNull String tokenName) {
         return findActiveDefinitionBefore(origin, tokenName, Collections.newSetFromMap(new IdentityHashMap<>())).definition;
     }
