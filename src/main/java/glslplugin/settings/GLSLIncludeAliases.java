@@ -31,8 +31,16 @@ public final class GLSLIncludeAliases implements PersistentStateComponent<GLSLIn
     }
 
     public void setAliases(@NotNull Map<String, String> aliases) {
-        if (!this.aliases.equals(aliases)) {
-            this.aliases = Map.copyOf(aliases);
+        Map<String, String> normalized = new LinkedHashMap<>();
+        aliases.forEach((name, path) -> {
+            if (name.startsWith("$") && name.endsWith("$")) {
+                normalized.put(name, path);
+            } else {
+                normalized.putIfAbsent("$" + name + "$", path);
+            }
+        });
+        if (!this.aliases.equals(normalized)) {
+            this.aliases = Map.copyOf(normalized);
             modificationTracker.incModificationCount();
         }
     }

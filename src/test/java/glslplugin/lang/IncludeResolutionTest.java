@@ -12,9 +12,10 @@ import com.intellij.psi.PsiReference;
 import com.intellij.psi.ResolveState;
 import com.intellij.psi.scope.PsiScopeProcessor;
 import com.intellij.util.xmlb.XmlSerializer;
-import glslplugin.lang.GLSLFileType;
 import glslplugin.LightGLSLTestCase;
+import glslplugin.lang.GLSLFileType;
 import glslplugin.lang.elements.declarations.GLSLDeclarator;
+import glslplugin.lang.elements.preprocessor.GLSLIncludeResolver;
 import glslplugin.lang.elements.preprocessor.GLSLPreprocessorInclude;
 import glslplugin.lang.parser.GLSLFile;
 import glslplugin.settings.GLSLIncludeAliases;
@@ -81,7 +82,9 @@ public class IncludeResolutionTest extends LightGLSLTestCase {
             assertNull(include.includedFile());
 
             String directoryWithMacro = "$" + macro + "$";
-            settings.setAliases(Map.of("res", directoryWithMacro + "/resources"));
+            settings.setAliases(Map.of("$res$", directoryWithMacro + "/resources"));
+            assertEquals(directory.resolve("resources").toString().replace('\\', '/'),
+                    GLSLIncludeResolver.expandAliasDirectory(getProject(), directoryWithMacro + "/resources"));
             PsiFile included = include.includedFile();
             assertNotNull(included);
             assertEquals(headerFile, included.getVirtualFile());
@@ -114,6 +117,10 @@ public class IncludeResolutionTest extends LightGLSLTestCase {
                                     + directory.toUri().getPath() + "\"/></map></option></component>"),
                     GLSLIncludeAliases.Settings.class);
             settings.loadState(state);
+            var saved = XmlSerializer.serialize(settings.getState());
+            var entry = saved.getChild("option").getChild("map").getChild("entry");
+            assertEquals("$res$", entry.getAttributeValue("key"));
+            settings.loadState(XmlSerializer.deserialize(saved, GLSLIncludeAliases.Settings.class));
             configureProjectShaderFile("shaders/external.glsl", "#include \"$res$/shared/vr<caret>.h\"\n");
 
             PsiElement target = GotoDeclarationAction.findTargetElement(

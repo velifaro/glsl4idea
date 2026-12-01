@@ -34,7 +34,7 @@ public final class GLSLIncludeResolver {
 
         int aliasEnd = aliasEnd(path);
         if (aliasEnd >= 0) {
-            String directory = GLSLIncludeAliases.getInstance(project).getAliases().get(path.substring(1, aliasEnd));
+            String directory = GLSLIncludeAliases.getInstance(project).getAliases().get(path.substring(0, aliasEnd + 1));
             if (directory != null) {
                 return resolveAlias(project, directory, path.substring(aliasEnd + 2));
             }
@@ -99,7 +99,7 @@ public final class GLSLIncludeResolver {
     public static @Nullable VirtualFile resolveAlias(@NotNull Project project, @NotNull String path) {
         int aliasEnd = aliasEnd(path);
         if (aliasEnd < 0) return null;
-        String directory = GLSLIncludeAliases.getInstance(project).getAliases().get(path.substring(1, aliasEnd));
+        String directory = GLSLIncludeAliases.getInstance(project).getAliases().get(path.substring(0, aliasEnd + 1));
         return directory == null ? null : resolveAlias(project, directory, path.substring(aliasEnd + 2));
     }
 
@@ -111,7 +111,7 @@ public final class GLSLIncludeResolver {
     static @Nullable String rebindAliasPath(@NotNull Project project, @NotNull String path, @NotNull VirtualFile target) {
         int aliasEnd = aliasEnd(path);
         if (aliasEnd < 0) return null;
-        String directory = GLSLIncludeAliases.getInstance(project).getAliases().get(path.substring(1, aliasEnd));
+        String directory = GLSLIncludeAliases.getInstance(project).getAliases().get(path.substring(0, aliasEnd + 1));
         if (directory == null) return null;
 
         VirtualFile root = findAliasDirectory(project, directory);
@@ -128,6 +128,12 @@ public final class GLSLIncludeResolver {
     }
 
     private static @Nullable VirtualFile findAliasDirectory(@NotNull Project project, @NotNull String directory) {
+        String path = expandAliasDirectory(project, directory);
+        VirtualFile root = path == null ? null : LocalFileSystem.getInstance().findFileByPath(path);
+        return root != null && root.isDirectory() ? root : null;
+    }
+
+    public static @Nullable String expandAliasDirectory(@NotNull Project project, @NotNull String directory) {
         String path = FileUtil.toSystemIndependentName(PathMacroManager.getInstance(project).expandPath(directory));
         if (!path.startsWith("/") && !isWindowsAbsolutePath(path)) {
             String basePath = project.getBasePath();
@@ -135,8 +141,7 @@ public final class GLSLIncludeResolver {
             path = basePath + "/" + path;
         }
 
-        VirtualFile root = LocalFileSystem.getInstance().findFileByPath(FileUtil.toCanonicalPath(path));
-        return root != null && root.isDirectory() ? root : null;
+        return FileUtil.toCanonicalPath(path);
     }
 
     public static @Nullable VirtualFile sourceOrContentRoot(@NotNull Project project, @NotNull VirtualFile file) {
