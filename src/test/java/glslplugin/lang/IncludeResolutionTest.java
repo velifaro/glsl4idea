@@ -1,6 +1,9 @@
 package glslplugin.lang;
 
 import com.intellij.codeInsight.navigation.actions.GotoDeclarationAction;
+import com.intellij.ide.util.EditSourceUtil;
+import com.intellij.lang.annotation.HighlightSeverity;
+import com.intellij.openapi.fileEditor.OpenFileDescriptor;
 import com.intellij.openapi.application.PathMacros;
 import com.intellij.openapi.util.JDOMUtil;
 import com.intellij.openapi.util.io.FileUtil;
@@ -11,12 +14,15 @@ import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiReference;
 import com.intellij.psi.ResolveState;
 import com.intellij.psi.scope.PsiScopeProcessor;
+import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.util.xmlb.XmlSerializer;
 import glslplugin.LightGLSLTestCase;
 import glslplugin.lang.GLSLFileType;
 import glslplugin.lang.elements.declarations.GLSLDeclarator;
+import glslplugin.lang.elements.expressions.GLSLFunctionOrConstructorCallExpression;
 import glslplugin.lang.elements.preprocessor.GLSLIncludeResolver;
 import glslplugin.lang.elements.preprocessor.GLSLPreprocessorInclude;
+import glslplugin.lang.elements.types.GLSLScalarType;
 import glslplugin.lang.parser.GLSLFile;
 import glslplugin.settings.GLSLIncludeAliases;
 import org.jetbrains.annotations.NotNull;
@@ -157,6 +163,81 @@ public class IncludeResolutionTest extends LightGLSLTestCase {
             settings.setAliases(originalAliases);
             FileUtil.delete(directory.toFile());
         }
+    }
+
+    public void testSharedHeaderDeclarationsAndNavigation() {
+        PsiFile header = myFixture.addFileToProject("shared/material.h", """
+                #ifndef MATERIAL_H
+                #define MATERIAL_H
+                #ifdef __cplusplus
+                struct material_s { float host_only; };
+                #else
+                struct material_s { uint16_t albedo; };
+                #include "material_functions.h"
+                #endif
+                #endif
+                """);
+        PsiFile functions = myFixture.addFileToProject("shared/material_functions.h", """
+                #include "material.h"
+                #if !defined(__cplusplus)
+                float sample_material(uint16_t index);
+                #endif
+                """);
+        assertFalse(header instanceof GLSLFile);
+        configureProjectShaderFile("surface.frag", """
+                #version 440 core
+                #include "shared/material.h"
+                uniform material_<caret>s material;
+                void main() {
+                    float sampled = sample_material(material.albedo);
+                }
+                """);
+
+        assertHeaderNavigation(header, "material_s { uint16_t");
+        String source = myFixture.getFile().getText();
+        myFixture.getEditor().getCaretModel().moveToOffset(source.indexOf("sample_material") + 1);
+        assertHeaderNavigation(functions, "sample_material");
+        myFixture.getEditor().getCaretModel().moveToOffset(source.indexOf("albedo") + 1);
+        assertHeaderNavigation(header, "albedo");
+
+        var call = PsiTreeUtil.findChildOfType(myFixture.getFile(),
+                GLSLFunctionOrConstructorCallExpression.class);
+        assertNotNull(call);
+        assertSame(GLSLScalarType.FLOAT, call.getType());
+    }
+
+    private void assertHeaderNavigation(PsiFile header, String declarationText) {
+        PsiElement target = GotoDeclarationAction.findTargetElement(
+                getProject(), myFixture.getEditor(), myFixture.getCaretOffset());
+        assertNotNull("Missing target for " + declarationText, target);
+        PsiElement navigation = target.getNavigationElement();
+        assertSame(header, navigation.getContainingFile());
+        int offset = header.getViewProvider().getContents().toString().indexOf(declarationText);
+        assertTrue(offset >= 0);
+        assertEquals(offset, navigation.getTextOffset());
+        var descriptor = EditSourceUtil.getDescriptor(target);
+        assertInstanceOf(descriptor, OpenFileDescriptor.class);
+        assertEquals(header.getVirtualFile(), ((OpenFileDescriptor) descriptor).getFile());
+        assertEquals(offset, ((OpenFileDescriptor) descriptor).getOffset());
+    }
+
+    public void testSharedHeaderWithEmptyMacroExpansions() {
+        PsiFile header = myFixture.addFileToProject("shared/macros.h", """
+                #ifndef __cplusplus
+                #define ARG(x) x
+                #define EMPTY_MARKER
+                #define EMPTY_FUNCTION()
+                #define ALIAS ARG() EMPTY_MARKER EMPTY_FUNCTION()
+                struct material_s { float weight; };
+                #endif
+                """);
+        configureProjectShaderFile("surface.frag", """
+                #include "shared/macros.h"
+                uniform material_<caret>s material;
+                """);
+
+        assertHeaderNavigation(header, "material_s");
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR));
     }
 
     public void testCyclicIncludesDoNotReenterFilesDuringDeclarationWalk() {

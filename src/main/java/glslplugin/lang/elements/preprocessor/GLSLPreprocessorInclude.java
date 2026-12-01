@@ -23,7 +23,7 @@ import org.jetbrains.annotations.Nullable;
 /**
  * When the directive is in the top-level and contains a string literal (surrounded by whatever),
  * and that string can be evaluated to a valid file, it can be navigated to.
- * If the file is a GLSL file, declarations from that file will be included.
+ * Declarations come from GLSL files and the shader side of shared .h headers.
  * <p>
  * Preprocessor redefinitions can't be included in this way.
  * Syntactical correctness of the file inclusion is not checked.
@@ -47,9 +47,11 @@ public class GLSLPreprocessorInclude extends GLSLPreprocessorDirective {
         ));
     }
 
-    /** @return the included file, only if it is a GLSL file (used for declarations and macros) */
+    /** @return the GLSL view of the included file for declarations and macros */
     public @Nullable GLSLFile includedGLSLFile() {
-        return includedFile() instanceof GLSLFile glslFile ? glslFile : null;
+        PsiFile included = includedFile();
+        if (included instanceof GLSLFile glslFile) return glslFile;
+        return included != null && included.getName().endsWith(".h") ? GLSLSharedHeader.parse(included) : null;
     }
 
     private @Nullable PsiFile resolveIncludedFile() {

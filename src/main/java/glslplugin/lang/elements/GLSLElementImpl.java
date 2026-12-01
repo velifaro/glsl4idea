@@ -21,8 +21,14 @@ package glslplugin.lang.elements;
 
 import com.intellij.extapi.psi.ASTWrapperPsiElement;
 import com.intellij.lang.ASTNode;
+import com.intellij.openapi.fileEditor.OpenFileDescriptor;
+import com.intellij.openapi.util.TextRange;
 import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiFile;
+import com.intellij.psi.PsiNameIdentifierOwner;
+import com.intellij.psi.impl.FakePsiElement;
 import com.intellij.psi.tree.IElementType;
+import glslplugin.lang.parser.GLSLFile;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -40,6 +46,74 @@ public class GLSLElementImpl extends ASTWrapperPsiElement implements GLSLElement
         if (this.getClass() == GLSLElementImpl.class) return "GLSLElementImpl(" + getNode().getElementType() + ")";
         if (getName() != null) return this.getClass().getSimpleName() + "(" + getName() + ")";
         return this.getClass().getSimpleName();
+    }
+
+    @Override
+    public @NotNull PsiElement getNavigationElement() {
+        PsiFile file = getContainingFile();
+        if (file instanceof GLSLFile glslFile) {
+            PsiFile header = glslFile.getSharedHeader();
+            if (header != null && header.getVirtualFile() != null) {
+                PsiElement name = this instanceof PsiNameIdentifierOwner named ? named.getNameIdentifier() : null;
+                TextRange range = name == null ? getTextRange() : name.getTextRange();
+                return new HeaderNavigationElement(header, range, getName());
+            }
+        }
+        return super.getNavigationElement();
+    }
+
+    private static final class HeaderNavigationElement extends FakePsiElement {
+        private final PsiFile header;
+        private final TextRange range;
+        private final String name;
+
+        HeaderNavigationElement(PsiFile header, TextRange range, String name) {
+            this.header = header;
+            this.range = range;
+            this.name = name;
+        }
+
+        @Override
+        public PsiFile getParent() {
+            return header;
+        }
+
+        @Override
+        public PsiFile getContainingFile() {
+            return header;
+        }
+
+        @Override
+        public TextRange getTextRange() {
+            return range;
+        }
+
+        @Override
+        public int getTextOffset() {
+            return range.getStartOffset();
+        }
+
+        @Override
+        public String getName() {
+            return name;
+        }
+
+        @Override
+        public boolean canNavigate() {
+            return header.isValid();
+        }
+
+        @Override
+        public boolean canNavigateToSource() {
+            return canNavigate();
+        }
+
+        @Override
+        public void navigate(boolean requestFocus) {
+            if (canNavigate()) {
+                new OpenFileDescriptor(header.getProject(), header.getVirtualFile(), getTextOffset()).navigate(requestFocus);
+            }
+        }
     }
 
     ////////////////////////////

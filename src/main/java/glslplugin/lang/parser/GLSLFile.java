@@ -24,6 +24,7 @@ import com.intellij.extapi.psi.PsiFileBase;
 import com.intellij.openapi.fileTypes.FileType;
 import com.intellij.openapi.util.Key;
 import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiFile;
 import com.intellij.psi.ResolveState;
 import com.intellij.psi.scope.PsiScopeProcessor;
 import com.intellij.psi.util.PsiTreeUtil;
@@ -47,6 +48,17 @@ public class GLSLFile extends PsiFileBase {
 
     public GLSLFile(FileViewProvider fileViewProvider) {
         super(fileViewProvider, GLSLFileType.INSTANCE.getLanguage());
+    }
+
+    private boolean sharedHeaderView;
+
+    public void setSharedHeader(@NotNull PsiFile header) {
+        setOriginalFile(header);
+        sharedHeaderView = true;
+    }
+
+    public @Nullable PsiFile getSharedHeader() {
+        return sharedHeaderView ? getOriginalFile() : null;
     }
 
     /**
