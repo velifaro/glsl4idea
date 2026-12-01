@@ -5,9 +5,11 @@ import com.intellij.codeInsight.daemon.impl.HighlightInfo;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiReference;
+import com.intellij.psi.util.PsiTreeUtil;
 import glslplugin.GLSLHighlighter;
 import glslplugin.LightGLSLTestCase;
 import glslplugin.lang.elements.GLSLTokenTypes;
+import glslplugin.lang.elements.declarations.GLSLDeclarator;
 import glslplugin.lang.elements.preprocessor.GLSLDefineDirective;
 import glslplugin.lang.elements.preprocessor.GLSLRedefinedToken;
 import glslplugin.lang.parser.GLSLFile;
@@ -60,6 +62,19 @@ public class MacroReferenceTest extends LightGLSLTestCase {
         }
 
         fail("Expected macro highlight for " + text);
+    }
+
+    public void testUnclosedMacroInvocationKeepsFollowingDeclaration() {
+        myFixture.configureByText(GLSLFileType.INSTANCE, """
+                #define ARG(x) x
+                #define BROKEN ARG(
+                float surviving;
+                """);
+
+        var declarators = PsiTreeUtil.findChildrenOfType(myFixture.getFile(), GLSLDeclarator.class);
+        assertTrue(declarators.stream().anyMatch(declaration -> "surviving".equals(declaration.getVariableName())));
+        assertTrue(myFixture.doHighlighting().stream()
+                .anyMatch(info -> "Missing ')' after function macro arguments".equals(info.getDescription())));
     }
 
     public void testObjectLikeMacroReferenceResolvesToDefineDirective() {

@@ -1,14 +1,17 @@
 package glslplugin.lang;
 
 import com.intellij.codeInsight.daemon.impl.HighlightInfo;
+import com.intellij.lang.annotation.HighlightSeverity;
 import com.intellij.openapi.editor.DefaultLanguageHighlighterColors;
 import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiErrorElement;
 import com.intellij.psi.util.PsiTreeUtil;
 import glslplugin.GLSLHighlighter;
 import glslplugin.LightGLSLTestCase;
 import glslplugin.lang.elements.declarations.GLSLFunctionDeclaration;
 import glslplugin.lang.elements.declarations.GLSLInterfaceBlockDefinition;
 import glslplugin.lang.elements.expressions.GLSLFunctionOrConstructorCallExpression;
+import glslplugin.lang.elements.statements.GLSLIfStatement;
 
 import java.io.File;
 import java.io.IOException;
@@ -45,6 +48,23 @@ public class SemanticHighlightingTest extends LightGLSLTestCase {
             }
             assertTrue("Missing highlight for " + item.text, found);
         }
+    }
+
+    public void testHighlightingIfStatementsDuringEditing() {
+        myFixture.configureByText(GLSLFileType.INSTANCE, """
+                void main() {
+                    if () {}
+                    if (1) {}
+                }
+                """);
+
+        GLSLIfStatement incomplete = PsiTreeUtil.findChildOfType(myFixture.getFile(), GLSLIfStatement.class);
+        assertNotNull(incomplete);
+        assertNull(incomplete.getCondition());
+        assertNotNull(PsiTreeUtil.findChildOfType(incomplete, PsiErrorElement.class));
+
+        assertTrue(myFixture.doHighlighting(HighlightSeverity.ERROR).stream()
+                .anyMatch(info -> "Condition must be a boolean expression.".equals(info.getDescription())));
     }
 
     public void testSemanticVariableAndFieldHighlights() {

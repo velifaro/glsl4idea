@@ -104,186 +104,129 @@ public class PreprocessorPsiBuilderAdapter {
 
     private static final ForeignLeafType[] EMPTY_FOREIGN_LEAF_TYPE_ARRAY = new ForeignLeafType[0];
 
-    private void fillBufferIfEmpty() {
-        final int currentParent = parentPosition(currentPosition);
-        final int currentReplaced = replacementPosition(currentPosition);
-
-        final int tokenIndex = currentParent - droppedTokens;
-        if (tokenIndex < tokenReplacements.size()) {
-            var replacement = tokenReplacements.get(tokenIndex);
-            if (replacement == null || currentReplaced < replacement.size()) {
-                // Not empty
-                return;
-            }
-        }
-        if (parent.eof()) {
-            // Nothing else to do
-            return;
-        }
+    private void fillBufferIfEmpty(int tokenIndex) {
+        if (tokenIndex < tokenReplacements.size() || parent.eof()) return;
         assert tokenIndex == tokenReplacements.size();
 
-        // We must put something in
-        final String text = parent.getTokenText();
-        final Redefinition redefinition = allowRedefinitions ? redefinitions.get(text) : null;
-        @Nullable Replacements result;
-        if (redefinition != null && redefinition.redefinedTo != null) {
-            // The next token is redefined, skip it (mark as redefined) and insert tokens for redefinitions
-            if (redefinition.redefinedTo.isEmpty()) {
-                // We just skip it, but there is nothing it redefines to.
-                parent.remapCurrentToken(GLSLTokenTypes.PREPROCESSOR_REDEFINED);
-                parent.advanceLexer();
-                result = null;
-            } else {
-                result = new Replacements(parent.mark());
-                parent.remapCurrentToken(GLSLTokenTypes.PREPROCESSOR_REDEFINED);
-                parent.advanceLexer();
+        String text = parent.getTokenText();
+        Redefinition redefinition = allowRedefinitions ? redefinitions.get(text) : null;
+        if (redefinition == null || redefinition.redefinedTo == null
+                || (redefinition.arguments != null && parent.lookAhead(1) != GLSLTokenTypes.LEFT_PAREN)) {
+            tokenReplacements.add(null);
+            return;
+        }
 
-                final List<@NotNull String> arguments = redefinition.arguments;
-                if (arguments == null) {
-                    result.addAll(redefinition.redefinedTo);
-                } else {
-                    // This is a function macro
-                    if (parent.getTokenType() != GLSLTokenTypes.LEFT_PAREN) {
-                        parent.error("Expected macro parameters");
-                    } else {
-                        final PsiBuilder.Marker mark = parent.mark();
-                        parent.remapCurrentToken(GLSLTokenTypes.PREPROCESSOR_MACRO_ARGUMENT);
-                        parent.advanceLexer();
-
-                        final var actualArguments = new ArrayList<ForeignLeafType[]>();
-                        final var actualArgument = new ArrayList<ForeignLeafType>();
-                        int parenNesting = 0;
-                        while (true) {
-                            final IElementType type = parent.getTokenType();
-                            if (type == null) {
-                                parent.error("Unexpected end of the file, expected function macro arguments");
-                                return;
-                            }
-
-                            parent.remapCurrentToken(GLSLTokenTypes.PREPROCESSOR_MACRO_ARGUMENT);
-                            if (parenNesting == 0 && (type == GLSLTokenTypes.COMMA || type == GLSLTokenTypes.RIGHT_PAREN)) {
-                                actualArguments.add(actualArgument.toArray(EMPTY_FOREIGN_LEAF_TYPE_ARRAY));
-                                actualArgument.clear();
-                                parent.advanceLexer();
-                                if (type == GLSLTokenTypes.RIGHT_PAREN) {
-                                    break;
-                                }
-                            } else {
-                                final String tokenText = parent.getTokenText();
-                                parent.advanceLexer();
-
-                                actualArgument.add(new ForeignLeafType(type, tokenText == null ? "" : tokenText));
-                                if (type == GLSLTokenTypes.LEFT_PAREN) {
-                                    parenNesting++;
-                                } else if (type == GLSLTokenTypes.RIGHT_PAREN) {
-                                    parenNesting--;
-                                }
-                            }
-                        }
-
-                        mark.done(GLSLElementTypes.PREPROCESSOR_FUNCTION_MACRO_ARGUMENTS);
-
-                        if (actualArguments.size() != arguments.size()) {
-                            mark.precede().error("Expected "+arguments.size()+" arguments, but found "+actualArguments.size()+".");
-                        }
-
-                        for (ForeignLeafType type : redefinition.redefinedTo) {
-                            final int argumentIndex = arguments.indexOf(type.getValue());
-                            if (argumentIndex >= 0 && argumentIndex < actualArguments.size()) {
-                                // Insert argument
-                                Collections.addAll(result, actualArguments.get(argumentIndex));
-                            } else {
-                                // Insert the token literally
-                                result.add(type);
-                            }
-                        }
-                    }
-                }
-            }
+        Replacements result = new Replacements(parent.mark());
+        parent.remapCurrentToken(GLSLTokenTypes.PREPROCESSOR_REDEFINED);
+        parent.advanceLexer();
+        if (redefinition.arguments == null) {
+            result.addAll(redefinition.redefinedTo);
         } else {
-            result = null;// = check parent
+            expandFunctionMacro(redefinition, result);
         }
         tokenReplacements.add(result);
     }
 
-    public void advanceLexer() {
-        fillBufferIfEmpty();
-        int currentParent = parentPosition(currentPosition);
-        int currentReplaced = replacementPosition(currentPosition);
+    private void expandFunctionMacro(Redefinition redefinition, Replacements result) {
+        List<String> arguments = redefinition.arguments;
+        PsiBuilder.Marker mark = parent.mark();
+        parent.remapCurrentToken(GLSLTokenTypes.PREPROCESSOR_MACRO_ARGUMENT);
+        parent.advanceLexer();
 
-        final int tokenIndex = currentParent - droppedTokens;
-        if (tokenIndex >= tokenReplacements.getSize()) return; // EOF
-        final List<@NotNull ForeignLeafType> replacement = tokenReplacements.get(tokenIndex);
+        var actualArguments = new ArrayList<ForeignLeafType[]>();
+        var actualArgument = new ArrayList<ForeignLeafType>();
+        int parenNesting = 0;
+        while (true) {
+            IElementType type = parent.getTokenType();
+            if (type == null || type == GLSLTokenTypes.PREPROCESSOR_END || type == GLSLTokenTypes.PREPROCESSOR_BEGIN) {
+                mark.error("Missing ')' after function macro arguments");
+                return;
+            }
+
+            parent.remapCurrentToken(GLSLTokenTypes.PREPROCESSOR_MACRO_ARGUMENT);
+            if (parenNesting == 0 && (type == GLSLTokenTypes.COMMA || type == GLSLTokenTypes.RIGHT_PAREN)) {
+                if (type == GLSLTokenTypes.COMMA || !arguments.isEmpty() || !actualArguments.isEmpty() || !actualArgument.isEmpty()) {
+                    actualArguments.add(actualArgument.toArray(EMPTY_FOREIGN_LEAF_TYPE_ARRAY));
+                }
+                actualArgument.clear();
+                parent.advanceLexer();
+                if (type == GLSLTokenTypes.RIGHT_PAREN) break;
+            } else {
+                String tokenText = parent.getTokenText();
+                parent.advanceLexer();
+                actualArgument.add(new ForeignLeafType(type, tokenText == null ? "" : tokenText));
+                if (type == GLSLTokenTypes.LEFT_PAREN) {
+                    parenNesting++;
+                } else if (type == GLSLTokenTypes.RIGHT_PAREN) {
+                    parenNesting--;
+                }
+            }
+        }
+
+        mark.done(GLSLElementTypes.PREPROCESSOR_FUNCTION_MACRO_ARGUMENTS);
+        if (actualArguments.size() != arguments.size()) {
+            mark.precede().error("Expected " + arguments.size() + " arguments, but found " + actualArguments.size() + ".");
+        }
+        for (ForeignLeafType type : redefinition.redefinedTo) {
+            int argumentIndex = arguments.indexOf(type.getValue());
+            if (argumentIndex >= 0 && argumentIndex < actualArguments.size()) {
+                Collections.addAll(result, actualArguments.get(argumentIndex));
+            } else {
+                result.add(type);
+            }
+        }
+    }
+
+    /** Move past expansions that consume source tokens without producing a parser token. */
+    private int currentTokenIndex() {
+        while (true) {
+            int parentIndex = parentPosition(currentPosition);
+            int tokenIndex = parentIndex - droppedTokens;
+            fillBufferIfEmpty(tokenIndex);
+            if (tokenIndex >= tokenReplacements.size()) return tokenIndex;
+
+            Replacements replacement = tokenReplacements.get(tokenIndex);
+            if (replacement == null || replacementPosition(currentPosition) < replacement.size()) return tokenIndex;
+            currentPosition = position(parentIndex + 1, 0);
+        }
+    }
+
+    public void advanceLexer() {
+        int tokenIndex = currentTokenIndex();
+        if (tokenIndex >= tokenReplacements.size()) return;
+
+        int parentIndex = parentPosition(currentPosition);
+        Replacements replacement = tokenReplacements.get(tokenIndex);
         if (replacement == null) {
             parent.advanceLexer();
-            currentParent++;
-            currentReplaced = 0;
-            //TODO Verify that the next token is not empty
-        } else if (currentReplaced >= replacement.size()) {
-            return; //EOF
         } else {
-            parent.mark().done(replacement.get(currentReplaced));
-            currentReplaced++;
-            if (currentReplaced < replacement.size()) {
-                // Done, ok
-                currentPosition = position(currentParent, currentReplaced);
-                return;
-            } else {
-                currentParent++;
-                currentReplaced = 0;
-            }
-        }
-
-        // Verify that the position we have landed on is valid
-        // Note: It may appear that this setting would be needed for the very first token as well, but
-        // since it is impossible for any definitions to exist at that point, this is moot.
-        while (true) {
-            currentPosition = position(currentParent, currentReplaced);
-            fillBufferIfEmpty();
-            final int newTokenIndex = currentParent - droppedTokens;
-            if (newTokenIndex >= tokenReplacements.getSize()) {
-                return; // EOF
-            }
-            final List<@NotNull ForeignLeafType> newReplacement = tokenReplacements.get(newTokenIndex);
-            if (newReplacement == null || newReplacement.size() > 0) {
-                // Valid, ok
+            int replacementIndex = replacementPosition(currentPosition);
+            parent.mark().done(replacement.get(replacementIndex));
+            if (replacementIndex + 1 < replacement.size()) {
+                currentPosition = position(parentIndex, replacementIndex + 1);
                 return;
             }
-            // Replaced into nothing, keep looking
-            currentParent++;
         }
+        currentPosition = position(parentIndex + 1, 0);
+        currentTokenIndex();
     }
 
     public @Nullable IElementType getTokenType() {
-        fillBufferIfEmpty();
-        int currentParent = parentPosition(currentPosition);
-        final int tokenIndex = currentParent - droppedTokens;
-        // advanceLexer makes sure that we are never in an empty replacement or at the end of it
-        if (tokenIndex >= tokenReplacements.size()) {
-            return null;
-        }
-        final List<@NotNull ForeignLeafType> replacements = tokenReplacements.get(tokenIndex);
-        if (replacements == null) {
-            final IElementType tokenType = parent.getTokenType();
-            assert tokenType != GLSLTokenTypes.PREPROCESSOR_REDEFINED;
-            return tokenType;
-        }
-        return replacements.get(replacementPosition(currentPosition)).getDelegate();
+        int tokenIndex = currentTokenIndex();
+        if (tokenIndex >= tokenReplacements.size()) return null;
+
+        Replacements replacements = tokenReplacements.get(tokenIndex);
+        return replacements == null ? parent.getTokenType()
+                : replacements.get(replacementPosition(currentPosition)).getDelegate();
     }
 
     public @NonNls @Nullable String getTokenText() {
-        fillBufferIfEmpty();
-        int currentParent = parentPosition(currentPosition);
-        final int tokenIndex = currentParent - droppedTokens;
-        // advanceLexer makes sure that we are never in an empty replacement or at the end of it
-        if (tokenIndex >= tokenReplacements.size()) {
-            return null;
-        }
-        final List<@NotNull ForeignLeafType> replacements = tokenReplacements.get(tokenIndex);
-        if (replacements == null) {
-            return parent.getTokenText();
-        }
-        return replacements.get(replacementPosition(currentPosition)).getValue();
+        int tokenIndex = currentTokenIndex();
+        if (tokenIndex >= tokenReplacements.size()) return null;
+
+        Replacements replacements = tokenReplacements.get(tokenIndex);
+        return replacements == null ? parent.getTokenText()
+                : replacements.get(replacementPosition(currentPosition)).getValue();
     }
 
     public @NotNull PreprocessorPsiBuilderAdapter.PMark mark() {
@@ -296,16 +239,7 @@ public class PreprocessorPsiBuilderAdapter {
     }
 
     public boolean eof() {
-        fillBufferIfEmpty();
-
-        int currentParent = parentPosition(currentPosition);
-        final int tokenIndex = currentParent - droppedTokens;
-        // advanceLexer makes sure that we are never in an empty replacement or at the end of it
-        final boolean eof = tokenIndex >= tokenReplacements.size();
-        if (eof) {
-            return true;
-        }
-        return false;
+        return currentTokenIndex() >= tokenReplacements.size();
     }
 
     public void define(@NotNull String definitionName, @Nullable List<@NotNull String> arguments, @Nullable List<@NotNull ForeignLeafType> redefinedTo) {

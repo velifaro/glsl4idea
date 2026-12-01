@@ -45,10 +45,9 @@ public class GLSLIfStatement extends GLSLStatement implements ConditionStatement
         return "If Statement";
     }
 
-    public GLSLCondition getCondition() {
-        GLSLCondition condition = findChildByClass(GLSLCondition.class);
-        assert condition != null;
-        return condition;
+    @Override
+    public @Nullable GLSLCondition getCondition() {
+        return findChildByClass(GLSLCondition.class);
     }
 
     public @Nullable GLSLStatement getTrueBranch() {
