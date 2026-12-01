@@ -35,6 +35,7 @@ public class MemberCheckAnnotation extends Annotator<GLSLFieldSelectionExpressio
         if(leftHandExpression == null)return;
 
         if (expr.isPointerSelection()) {
+            if (!PointerExtensionAnnotation.requireEnabled(expr, expr.getTextRange(), holder)) return;
             GLSLType operandType = leftHandExpression.getType();
             if (operandType.isValidType() && !(operandType instanceof GLSLPointerType)) {
                 holder.newAnnotation(HighlightSeverity.ERROR, "The '->' operator requires a pointer.")

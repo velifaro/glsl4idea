@@ -57,6 +57,8 @@ public class GLSLAnnotator implements com.intellij.lang.annotation.Annotator {
         add(new BinaryOperatorTypeAnnotation());
         add(new VectorComponentsAnnotation());
         add(new MemberCheckAnnotation());
+        add(new PointerExtensionAnnotation());
+        add(new ArithmeticExtensionAnnotation());
         add(new ReachabilityAnnotation());
         add(new CheckReturnTypeAnnotation());
         add(new ConditionCheckAnnotation());

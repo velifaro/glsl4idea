@@ -25,6 +25,8 @@ import glslplugin.annotation.Annotator;
 import glslplugin.lang.elements.expressions.GLSLBinaryOperatorExpression;
 import glslplugin.lang.elements.expressions.GLSLExpression;
 import glslplugin.lang.elements.expressions.operator.GLSLOperator;
+import glslplugin.lang.elements.expressions.operator.GLSLOperators;
+import glslplugin.lang.elements.types.GLSLPointerType;
 import glslplugin.lang.elements.types.GLSLType;
 import org.jetbrains.annotations.NotNull;
 
@@ -50,6 +52,10 @@ public class BinaryOperatorTypeAnnotation extends Annotator<GLSLBinaryOperatorEx
 
         final GLSLType rightType = right.getType();
         final GLSLType leftType = left.getType();
+
+        if ((operator == GLSLOperators.ADDITION || operator == GLSLOperators.SUBTRACTION)
+                && (leftType instanceof GLSLPointerType || rightType instanceof GLSLPointerType)
+                && !PointerExtensionAnnotation.requireEnabled(expr, expr.getTextRange(), holder)) return;
 
         if (leftType.isValidType() && rightType.isValidType()) {
             if(!binaryOperator.isValidInput(leftType, rightType)){

@@ -110,7 +110,7 @@ public class ExtendedTypeSupportTest extends LightGLSLTestCase {
         assertEquals("material_s", subscript.getType().getTypename());
     }
 
-    public void testBufferPointerArithmeticAndMacroFieldSelection() {
+    public void testBufferPointerArithmeticAndMacroFieldSelectionRequireExtension() {
         myFixture.addFileToProject("extensions.glsl", "#extension GL_NV_shader_buffer_load : require\n");
         myFixture.addFileToProject("material.h", """
                 #ifndef __cplusplus
@@ -139,6 +139,58 @@ public class ExtendedTypeSupportTest extends LightGLSLTestCase {
         assertNotNull(arrow.getReference());
         assertEquals("albedo", arrow.getReference().resolve().getVariableName());
 
+        for (String extension : new String[]{"", "#include \"extensions.glsl\"\n#extension GL_NV_shader_buffer_load : disable"}) {
+            myFixture.configureByText("pointer-disabled.frag", shader.formatted(extension));
+            var errors = myFixture.doHighlighting(HighlightSeverity.ERROR);
+            assertEquals(4L, errors.stream()
+                    .filter(error -> "Buffer pointers require GL_NV_shader_buffer_load.".equals(error.getDescription()))
+                    .count());
+        }
+    }
+
+    public void testExplicitArithmeticTypeAvailabilityFollowsExtensionDirectives() {
+        myFixture.addFileToProject("explicit_types.glsl",
+                "#extension GL_EXT_shader_explicit_arithmetic_types_float32 : require\n");
+        myFixture.configureByText("type-availability.frag", """
+                #version 450 core
+                f32vec3 rejected;
+                #include "explicit_types.glsl"
+                f32vec3 accepted = f32vec3(1.0);
+                i32vec3 wrong_family;
+                #extension GL_EXT_shader_explicit_arithmetic_types_float32 : disable
+                f32vec3 disabled = f32vec3(1.0);
+                #extension GL_NV_gpu_shader5 : enable
+                f32vec3 nvidia = f32vec3(1.0);
+                #extension all : disable
+                f32vec3 reset;
+                vec3 core_type = vec3(1.0);
+                """);
+
+        var errors = myFixture.doHighlighting(HighlightSeverity.ERROR);
+        assertEquals(errors.toString(), 5, errors.size());
+        assertEquals(4L, errors.stream().filter(error -> error.getDescription().startsWith("'f32vec3' requires")).count());
+        assertEquals(1L, errors.stream().filter(error -> error.getDescription().startsWith("'i32vec3' requires")).count());
+    }
+
+    public void testExtensionOnlyLiteralAndFlowAttribute() {
+        String shader = """
+                #version 450 core
+                %s
+                void main() {
+                    [[flatten]] if (1ul == 1ul) {}
+                }
+                """;
+        myFixture.configureByText("features-disabled.frag", shader.formatted(""));
+        var errors = myFixture.doHighlighting(HighlightSeverity.ERROR);
+        assertEquals(errors.toString(), 3, errors.size());
+        assertEquals(2L, errors.stream().filter(error -> error.getDescription().startsWith("64-bit integer literals require")).count());
+        assertEquals(1L, errors.stream().filter(error -> error.getDescription().startsWith("Control-flow attributes require")).count());
+
+        myFixture.configureByText("features-enabled.frag", shader.formatted("""
+                #extension GL_ARB_gpu_shader_int64 : enable
+                #extension GL_EXT_control_flow_attributes : require
+                """));
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR));
     }
 
     public void testExtendedBuiltinTypesAreLexedAndResolved() {

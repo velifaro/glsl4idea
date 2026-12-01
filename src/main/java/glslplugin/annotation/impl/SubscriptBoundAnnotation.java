@@ -20,6 +20,8 @@ public class SubscriptBoundAnnotation extends Annotator<GLSLSubscriptExpression>
         GLSLType expressionType = expression.getType();
         GLSLType type = subscript.getType();
         if (!expressionType.isValidType() || !type.isValidType()) return;
+        if (expressionType instanceof GLSLPointerType
+                && !PointerExtensionAnnotation.requireEnabled(expr, expr.getTextRange(), holder)) return;
 
         if (!GLSLScalarType.isIntegerScalar(type)) {
             holder.newAnnotation(HighlightSeverity.ERROR, "Subscript must be of an integer scalar type, found " + type.getTypename()).create();

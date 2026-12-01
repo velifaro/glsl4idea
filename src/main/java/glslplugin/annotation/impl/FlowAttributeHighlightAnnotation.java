@@ -4,17 +4,19 @@ import com.intellij.lang.annotation.AnnotationHolder;
 import com.intellij.lang.annotation.HighlightSeverity;
 import glslplugin.GLSLHighlighter;
 import glslplugin.annotation.Annotator;
+import glslplugin.lang.elements.preprocessor.GLSLExtensions;
 import glslplugin.lang.elements.preprocessor.GLSLFlowAttribute;
 import org.jetbrains.annotations.NotNull;
 
-/**
- * Highlight-only annotation for variable references which are uniforms or varyings.
- * Highlighting style is the same as normal variables by default, so for this to be visible, new style must be selected manually.
- */
+import java.util.List;
+
 public class FlowAttributeHighlightAnnotation extends Annotator<GLSLFlowAttribute> {
 
     @Override
     public void annotate(GLSLFlowAttribute expr, AnnotationHolder holder) {
+        if (!GLSLExtensions.anyEnabled(expr, List.of("GL_EXT_control_flow_attributes"))) {
+            holder.newAnnotation(HighlightSeverity.ERROR, "Control-flow attributes require GL_EXT_control_flow_attributes.").create();
+        }
         holder.newSilentAnnotation(HighlightSeverity.INFORMATION).textAttributes(GLSLHighlighter.GLSL_PREPROCESSOR_DIRECTIVE[0]).create();
     }
 
