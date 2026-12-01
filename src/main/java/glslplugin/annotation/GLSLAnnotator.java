@@ -66,6 +66,7 @@ public class GLSLAnnotator implements com.intellij.lang.annotation.Annotator {
         add(new FlowAttributeHighlightAnnotation());
         add(new ReservedKeywordAnnotation());
         add(new ReservedIdentifierAnnotation());
+        add(new BuildMacroAnnotation());
         add(new InitializerListEmptyAnnotation());
         add(new RedefinedTokenAnnotation());
         add(new MacroReferenceHighlightAnnotation<>(GLSLVariableExpression.class));

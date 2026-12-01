@@ -38,6 +38,8 @@ public final class GLSLFlexAdapter extends LexerBase {
 
     private int myEnd;
     private int myState;
+    private int myTokenStart;
+    private int myTokenEnd;
 
     @Override
     public synchronized void start(@NotNull final CharSequence buffer, int startOffset, int endOffset, final int initialState) {
@@ -62,13 +64,13 @@ public final class GLSLFlexAdapter extends LexerBase {
     @Override
     public synchronized int getTokenStart() {
         if (myTokenType == null) locateToken();
-        return myFlex.getTokenStart();
+        return myTokenStart;
     }
 
     @Override
     public synchronized int getTokenEnd() {
         if (myTokenType == null) locateToken();
-        return myFlex.getTokenEnd();
+        return myTokenEnd;
     }
 
     @Override
@@ -101,6 +103,17 @@ public final class GLSLFlexAdapter extends LexerBase {
         try {
             myState = myFlex.yystate();
             myTokenType = remapBuiltinType(myFlex.advance(), myFlex.yytext());
+            myTokenStart = myFlex.getTokenStart();
+            myTokenEnd = myFlex.getTokenEnd();
+
+            if (myTokenType == GLSLTokenTypes.UNKNOWN && myText.charAt(myTokenStart) == '$') {
+                int end = scanBuildMacroEnd(myTokenEnd);
+                if (end > myTokenEnd) {
+                    myTokenType = GLSLTokenTypes.IDENTIFIER;
+                    myTokenEnd = end;
+                    myFlex.reset(myText, end, myEnd, myFlex.yystate());
+                }
+            }
         }
         catch (IOException e) { /*Can't happen*/ }
         catch (Error e) {
@@ -109,6 +122,22 @@ public final class GLSLFlexAdapter extends LexerBase {
             error.setStackTrace(e.getStackTrace());
             throw error;
         }
+    }
+
+    private int scanBuildMacroEnd(int start) {
+        if (start >= myEnd || !isIdentifierStart(myText.charAt(start))) return start;
+
+        int end = start + 1;
+        while (end < myEnd) {
+            char ch = myText.charAt(end);
+            if (!isIdentifierStart(ch) && (ch < '0' || ch > '9')) break;
+            end++;
+        }
+        return end;
+    }
+
+    private static boolean isIdentifierStart(char ch) {
+        return ch == '_' || ch >= 'A' && ch <= 'Z' || ch >= 'a' && ch <= 'z';
     }
 
     @NotNull

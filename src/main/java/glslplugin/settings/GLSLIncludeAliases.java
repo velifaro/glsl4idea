@@ -17,10 +17,12 @@ import java.util.Map;
 public final class GLSLIncludeAliases implements PersistentStateComponent<GLSLIncludeAliases.Settings>, ModificationTracker {
     public static final class Settings {
         public Map<String, String> aliases = new LinkedHashMap<>();
+        public boolean buildMacrosEnabled;
     }
 
     private final SimpleModificationTracker modificationTracker = new SimpleModificationTracker();
     private volatile Map<String, String> aliases = Map.of();
+    private volatile boolean buildMacrosEnabled;
 
     public static @NotNull GLSLIncludeAliases getInstance(@NotNull Project project) {
         return project.getService(GLSLIncludeAliases.class);
@@ -45,6 +47,14 @@ public final class GLSLIncludeAliases implements PersistentStateComponent<GLSLIn
         }
     }
 
+    public boolean isBuildMacrosEnabled() {
+        return buildMacrosEnabled;
+    }
+
+    public void setBuildMacrosEnabled(boolean enabled) {
+        buildMacrosEnabled = enabled;
+    }
+
     @Override
     public long getModificationCount() {
         return modificationTracker.getModificationCount();
@@ -54,11 +64,13 @@ public final class GLSLIncludeAliases implements PersistentStateComponent<GLSLIn
     public @NotNull Settings getState() {
         Settings state = new Settings();
         state.aliases.putAll(aliases);
+        state.buildMacrosEnabled = buildMacrosEnabled;
         return state;
     }
 
     @Override
     public void loadState(@NotNull Settings state) {
         setAliases(state.aliases);
+        setBuildMacrosEnabled(state.buildMacrosEnabled);
     }
 }

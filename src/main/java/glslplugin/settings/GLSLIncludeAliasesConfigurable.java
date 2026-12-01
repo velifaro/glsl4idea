@@ -9,10 +9,12 @@ import com.intellij.openapi.ui.ValidationInfo;
 import com.intellij.openapi.ui.popup.JBPopupFactory;
 import com.intellij.ui.DocumentAdapter;
 import com.intellij.ui.ToolbarDecorator;
+import com.intellij.ui.components.JBCheckBox;
 import com.intellij.ui.components.JBTextField;
 import com.intellij.ui.table.TableView;
 import com.intellij.util.ui.ColumnInfo;
 import com.intellij.util.ui.FormBuilder;
+import com.intellij.util.ui.JBUI;
 import com.intellij.util.ui.ListTableModel;
 import glslplugin.lang.elements.preprocessor.GLSLIncludeResolver;
 import org.jetbrains.annotations.NotNull;
@@ -39,6 +41,7 @@ public final class GLSLIncludeAliasesConfigurable implements Configurable {
 
     private final Project project;
     private ListTableModel<Alias> model;
+    private JBCheckBox buildMacros;
 
     public GLSLIncludeAliasesConfigurable(@NotNull Project project) {
         this.project = project;
@@ -57,9 +60,10 @@ public final class GLSLIncludeAliasesConfigurable implements Configurable {
                 column("Expanded Path", alias -> expandedPath(alias.value())));
         TableView<Alias> table = new TableView<>(model);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        buildMacros = new JBCheckBox("Recognize $NAME macros supplied by the build");
         reset();
 
-        return ToolbarDecorator.createDecorator(table)
+        JPanel aliasesPanel = ToolbarDecorator.createDecorator(table)
                 .disableUpDownActions()
                 .setAddAction(button -> editAlias(table, -1))
                 .setEditAction(button -> {
@@ -71,6 +75,11 @@ public final class GLSLIncludeAliasesConfigurable implements Configurable {
                     if (selected >= 0) model.removeRow(table.convertRowIndexToModel(selected));
                 })
                 .createPanel();
+
+        JPanel panel = new JPanel(new BorderLayout(0, JBUI.scale(8)));
+        panel.add(buildMacros, BorderLayout.NORTH);
+        panel.add(aliasesPanel, BorderLayout.CENTER);
+        return panel;
     }
 
     private void editAlias(TableView<Alias> table, int row) {
@@ -92,24 +101,29 @@ public final class GLSLIncludeAliasesConfigurable implements Configurable {
 
     @Override
     public boolean isModified() {
-        return model != null && !readAliases().equals(GLSLIncludeAliases.getInstance(project).getAliases());
+        if (model == null) return false;
+
+        GLSLIncludeAliases settings = GLSLIncludeAliases.getInstance(project);
+        return !readAliases().equals(settings.getAliases())
+                || buildMacros.isSelected() != settings.isBuildMacrosEnabled();
     }
 
     @Override
     public void apply() {
-        if (model == null) return;
-        Map<String, String> aliases = readAliases();
+        if (!isModified()) return;
+
         GLSLIncludeAliases settings = GLSLIncludeAliases.getInstance(project);
-        if (!aliases.equals(settings.getAliases())) {
-            settings.setAliases(aliases);
-            DaemonCodeAnalyzer.getInstance(project).restart();
-        }
+        settings.setAliases(readAliases());
+        settings.setBuildMacrosEnabled(buildMacros.isSelected());
+        DaemonCodeAnalyzer.getInstance(project).restart();
     }
 
     @Override
     public void reset() {
         if (model == null) return;
-        List<Alias> aliases = GLSLIncludeAliases.getInstance(project).getAliases().entrySet().stream()
+        GLSLIncludeAliases settings = GLSLIncludeAliases.getInstance(project);
+        buildMacros.setSelected(settings.isBuildMacrosEnabled());
+        List<Alias> aliases = settings.getAliases().entrySet().stream()
                 .map(entry -> new Alias(entry.getKey(), entry.getValue()))
                 .sorted(Comparator.comparing(Alias::name))
                 .toList();
@@ -119,6 +133,7 @@ public final class GLSLIncludeAliasesConfigurable implements Configurable {
     @Override
     public void disposeUIResources() {
         model = null;
+        buildMacros = null;
     }
 
     private Map<String, String> readAliases() {

@@ -2,10 +2,14 @@ package glslplugin.lang;
 
 import com.intellij.codeInsight.navigation.actions.GotoDeclarationAction;
 import com.intellij.codeInsight.daemon.impl.HighlightInfo;
+import com.intellij.lang.annotation.HighlightSeverity;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiReference;
 import com.intellij.psi.util.PsiTreeUtil;
+import com.intellij.ui.components.JBCheckBox;
+import com.intellij.util.ui.UIUtil;
+import com.intellij.util.xmlb.XmlSerializer;
 import glslplugin.GLSLHighlighter;
 import glslplugin.LightGLSLTestCase;
 import glslplugin.lang.elements.GLSLTokenTypes;
@@ -13,6 +17,8 @@ import glslplugin.lang.elements.declarations.GLSLDeclarator;
 import glslplugin.lang.elements.preprocessor.GLSLDefineDirective;
 import glslplugin.lang.elements.preprocessor.GLSLRedefinedToken;
 import glslplugin.lang.parser.GLSLFile;
+import glslplugin.settings.GLSLIncludeAliases;
+import glslplugin.settings.GLSLIncludeAliasesConfigurable;
 
 public class MacroReferenceTest extends LightGLSLTestCase {
 
@@ -62,6 +68,52 @@ public class MacroReferenceTest extends LightGLSLTestCase {
         }
 
         fail("Expected macro highlight for " + text);
+    }
+
+    public void testProjectSettingForBuildSuppliedMacros() {
+        GLSLIncludeAliases settings = GLSLIncludeAliases.getInstance(getProject());
+        boolean original = settings.isBuildMacrosEnabled();
+        GLSLIncludeAliasesConfigurable configurable = new GLSLIncludeAliasesConfigurable(getProject());
+        try {
+            settings.setBuildMacrosEnabled(false);
+            myFixture.configureByText(GLSLFileType.INSTANCE, """
+                    #version 440 core
+                    #extension GL_NV_shader_buffer_load : enable
+                    #extension GL_NV_gpu_shader5 : enable
+                    #include "$res$/shared/unused.h"
+                    struct material_s { uint16_t albedo; };
+                    uniform material_s* material;
+                    in vec2 uv;
+                    void main() {
+                        #define MATERIAL material
+                        vec4 albedo = texture(sampler2D($TEX_HANDLES_SHARED_BITS | (MATERIAL->albedo)), uv);
+                    #ifndef $ALBEDO_ONLY
+                        albedo *= texture(sampler2D($TEX_HANDLES_SHARED_BITS | MATERIAL->albedo), uv);
+                    #endif
+                    }
+                    """);
+
+            var errors = myFixture.doHighlighting(HighlightSeverity.ERROR);
+            assertEquals(errors.toString(), 3, errors.size());
+            assertTrue(errors.stream().allMatch(error -> error.getDescription().contains("Build macros")));
+
+            JBCheckBox option = UIUtil.findComponentOfType(configurable.createComponent(), JBCheckBox.class);
+            assertNotNull(option);
+            option.setSelected(true);
+            assertTrue(configurable.isModified());
+            configurable.apply();
+
+            assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR));
+            var state = XmlSerializer.deserialize(XmlSerializer.serialize(settings.getState()), GLSLIncludeAliases.Settings.class);
+            assertTrue(state.buildMacrosEnabled);
+
+            option.setSelected(false);
+            configurable.apply();
+            assertEquals(3, myFixture.doHighlighting(HighlightSeverity.ERROR).size());
+        } finally {
+            configurable.disposeUIResources();
+            settings.setBuildMacrosEnabled(original);
+        }
     }
 
     public void testUnclosedMacroInvocationKeepsFollowingDeclaration() {
