@@ -19,24 +19,18 @@
   -->
 <idea-plugin>
 
-    <name>GLSL Support</name>
-    <id>GLSL</id>
-    <description>Support for GLSL - the OpenGL Shading Language</description>
+    <name>GLSL Support (Velifaro)</name>
+    <id>io.github.velifaro.glsl4idea</id>
+    <description>GLSL language support with CLion CMake include paths, shared shader headers, and project-defined include aliases.</description>
 
     <category>Custom Languages</category>
-    <vendor>Foundation</vendor>
+    <vendor>velifaro</vendor>
 
     <depends>com.intellij.modules.platform</depends>
     <depends>com.intellij.modules.lang</depends>
     <depends optional="true" config-file="glsl-clion.xml">com.intellij.modules.clion</depends>
 
-    <change-notes><![CDATA[
-        <ul>
-            <li></li>
-        </ul>
-        <br/>
-        <p>Please <a href="https://github.com/Darkyenus/glsl4idea/issues/new">report</a> any bugs you find. Support in the form of kind reviews is appreciated.</p>
-    ]]></change-notes>
+    <incompatible-with>GLSL</incompatible-with>
 
     <actions>
         <action id="GLSL_DEDUCE_EXPRESSION_TYPE"

@@ -16,7 +16,7 @@ plugins {
 
 val pluginVersion = "1.26-SNAPSHOT"
 
-group = "com.darkyen"
+group = "io.github.velifaro"
 version = pluginVersion
 
 // Configure project's dependencies
