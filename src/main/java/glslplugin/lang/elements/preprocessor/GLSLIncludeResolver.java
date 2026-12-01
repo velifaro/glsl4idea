@@ -1,5 +1,6 @@
 package glslplugin.lang.elements.preprocessor;
 
+import com.intellij.openapi.components.PathMacroManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.roots.ProjectFileIndex;
 import com.intellij.openapi.roots.ProjectRootManager;
@@ -8,6 +9,7 @@ import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VfsUtilCore;
 import com.intellij.openapi.vfs.VirtualFile;
 import glslplugin.cmake.GLSLCMakeIncludeDirectories;
+import glslplugin.settings.GLSLIncludeAliases;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -18,6 +20,7 @@ import java.nio.file.Path;
  * <p>
  * Search order (first match wins):
  * <ol>
+ *     <li>{@code "$alias$/path"} - directory configured for the alias</li>
  *     <li>{@code "/path"} - source root (or content root) of the including file, then absolute file system path</li>
  *     <li>{@code "C:/path"} - absolute file system path</li>
  *     <li>{@code "path"} - directory of the including file, then include directories of the active CMake configuration</li>
@@ -28,6 +31,14 @@ public final class GLSLIncludeResolver {
 
     public static @Nullable VirtualFile resolve(@NotNull Project project, @NotNull VirtualFile includingFile, @NotNull String path) {
         if (path.isEmpty()) return null;
+
+        int aliasEnd = aliasEnd(path);
+        if (aliasEnd >= 0) {
+            String directory = GLSLIncludeAliases.getInstance(project).getAliases().get(path.substring(1, aliasEnd));
+            if (directory != null) {
+                return resolveAlias(project, directory, path.substring(aliasEnd + 2));
+            }
+        }
 
         if (path.startsWith("/")) {
             // Existing behavior: source-root relative, falling back to the file's directory when there is no root
@@ -83,6 +94,49 @@ public final class GLSLIncludeResolver {
             }
         }
         return null;
+    }
+
+    public static @Nullable VirtualFile resolveAlias(@NotNull Project project, @NotNull String path) {
+        int aliasEnd = aliasEnd(path);
+        if (aliasEnd < 0) return null;
+        String directory = GLSLIncludeAliases.getInstance(project).getAliases().get(path.substring(1, aliasEnd));
+        return directory == null ? null : resolveAlias(project, directory, path.substring(aliasEnd + 2));
+    }
+
+    private static @Nullable VirtualFile resolveAlias(@NotNull Project project, @NotNull String directory, @NotNull String relativePath) {
+        VirtualFile root = findAliasDirectory(project, directory);
+        return root == null ? null : findRelative(root, relativePath);
+    }
+
+    static @Nullable String rebindAliasPath(@NotNull Project project, @NotNull String path, @NotNull VirtualFile target) {
+        int aliasEnd = aliasEnd(path);
+        if (aliasEnd < 0) return null;
+        String directory = GLSLIncludeAliases.getInstance(project).getAliases().get(path.substring(1, aliasEnd));
+        if (directory == null) return null;
+
+        VirtualFile root = findAliasDirectory(project, directory);
+        String relative = root == null ? null : VfsUtilCore.getRelativePath(target, root, '/');
+        return relative == null ? null : path.substring(0, aliasEnd + 1) + "/" + relative;
+    }
+
+    private static int aliasEnd(@NotNull String path) {
+        if (!path.startsWith("$")) return -1;
+        int end = path.indexOf('$', 1);
+        if (end <= 1 || end + 1 >= path.length()) return -1;
+        char separator = path.charAt(end + 1);
+        return separator == '/' || separator == '\\' ? end : -1;
+    }
+
+    private static @Nullable VirtualFile findAliasDirectory(@NotNull Project project, @NotNull String directory) {
+        String path = FileUtil.toSystemIndependentName(PathMacroManager.getInstance(project).expandPath(directory));
+        if (!path.startsWith("/") && !isWindowsAbsolutePath(path)) {
+            String basePath = project.getBasePath();
+            if (basePath == null) return null;
+            path = basePath + "/" + path;
+        }
+
+        VirtualFile root = LocalFileSystem.getInstance().findFileByPath(FileUtil.toCanonicalPath(path));
+        return root != null && root.isDirectory() ? root : null;
     }
 
     public static @Nullable VirtualFile sourceOrContentRoot(@NotNull Project project, @NotNull VirtualFile file) {

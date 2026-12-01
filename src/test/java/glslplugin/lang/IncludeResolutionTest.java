@@ -1,18 +1,27 @@
 package glslplugin.lang;
 
 import com.intellij.codeInsight.navigation.actions.GotoDeclarationAction;
+import com.intellij.openapi.application.PathMacros;
+import com.intellij.openapi.util.JDOMUtil;
+import com.intellij.openapi.util.io.FileUtil;
+import com.intellij.openapi.vfs.LocalFileSystem;
+import com.intellij.openapi.vfs.newvfs.impl.VfsRootAccess;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiReference;
 import com.intellij.psi.ResolveState;
 import com.intellij.psi.scope.PsiScopeProcessor;
+import com.intellij.util.xmlb.XmlSerializer;
 import glslplugin.lang.GLSLFileType;
 import glslplugin.LightGLSLTestCase;
 import glslplugin.lang.elements.declarations.GLSLDeclarator;
 import glslplugin.lang.elements.preprocessor.GLSLPreprocessorInclude;
 import glslplugin.lang.parser.GLSLFile;
+import glslplugin.settings.GLSLIncludeAliases;
 import org.jetbrains.annotations.NotNull;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -51,6 +60,96 @@ public class IncludeResolutionTest extends LightGLSLTestCase {
 
         assertTrue("Expected GLSLFile, got " + target, target instanceof GLSLFile);
         assertEquals("common.glsl", ((GLSLFile) target).getName());
+    }
+
+    public void testIncludeAliasExpandsPathVariableAndUpdatesCachedResolution() throws Exception {
+        Path directory = Files.createTempDirectory("glsl-include-aliases");
+        PathMacros macros = PathMacros.getInstance();
+        String macro = "GLSL_INCLUDE_ALIASES_TEST";
+        GLSLIncludeAliases settings = GLSLIncludeAliases.getInstance(getProject());
+        Map<String, String> originalAliases = settings.getAliases();
+        String originalMacro = macros.getValue(macro);
+        try {
+            Path header = Files.createDirectories(directory.resolve("resources/shared")).resolve("vr.glsl");
+            Files.writeString(header, "float includedValue;\n");
+            var headerFile = LocalFileSystem.getInstance().refreshAndFindFileByNioFile(header);
+            assertNotNull(headerFile);
+            macros.setMacro(macro, directory.toString());
+
+            GLSLFile shader = addShaderFile("shaders/aliased.glsl", "#include \"$res$/shared/vr.glsl\"\n");
+            GLSLPreprocessorInclude include = findFirstInclude(shader);
+            assertNull(include.includedFile());
+
+            String directoryWithMacro = "$" + macro + "$";
+            settings.setAliases(Map.of("res", directoryWithMacro + "/resources"));
+            PsiFile included = include.includedFile();
+            assertNotNull(included);
+            assertEquals(headerFile, included.getVirtualFile());
+
+            macros.setMacro(macro, directory.resolve("missing").toString());
+            assertNull(include.includedFile());
+            macros.setMacro(macro, directory.toString());
+            assertNotNull(include.includedFile());
+
+            settings.setAliases(Map.of("res", directoryWithMacro + "/missing"));
+            assertNull(include.includedFile());
+        } finally {
+            settings.setAliases(originalAliases);
+            macros.setMacro(macro, originalMacro);
+            FileUtil.delete(directory.toFile());
+        }
+    }
+
+    public void testGotoDeclarationForExternalHeaderFromSavedAlias() throws Exception {
+        Path directory = Files.createTempDirectory("glsl-include-header");
+        GLSLIncludeAliases settings = GLSLIncludeAliases.getInstance(getProject());
+        Map<String, String> originalAliases = settings.getAliases();
+        try {
+            Path header = Files.createDirectories(directory.resolve("shared")).resolve("vr.h");
+            Files.writeString(header, "// shader header\n");
+            VfsRootAccess.allowRootAccess(getTestRootDisposable(), directory.toString());
+            var state = XmlSerializer.deserialize(
+                    JDOMUtil.load(
+                            "<component><option name=\"aliases\"><map><entry key=\"res\" value=\""
+                                    + directory.toUri().getPath() + "\"/></map></option></component>"),
+                    GLSLIncludeAliases.Settings.class);
+            settings.loadState(state);
+            configureProjectShaderFile("shaders/external.glsl", "#include \"$res$/shared/vr<caret>.h\"\n");
+
+            PsiElement target = GotoDeclarationAction.findTargetElement(
+                    getProject(), myFixture.getEditor(), myFixture.getCaretOffset());
+            assertTrue("Expected a header file, got " + target, target instanceof PsiFile);
+            assertEquals(header.toRealPath(), ((PsiFile) target).getVirtualFile().toNioPath().toRealPath());
+        } finally {
+            settings.setAliases(originalAliases);
+            FileUtil.delete(directory.toFile());
+        }
+    }
+
+    public void testGotoDeclarationFromNonGlslHeader() throws Exception {
+        Path directory = Files.createTempDirectory("glsl-include-header-navigation");
+        GLSLIncludeAliases settings = GLSLIncludeAliases.getInstance(getProject());
+        Map<String, String> originalAliases = settings.getAliases();
+        try {
+            Path header = Files.createDirectories(directory.resolve("shared")).resolve("utils.h");
+            Files.writeString(header, "// shader header\n");
+            VfsRootAccess.allowRootAccess(getTestRootDisposable(), directory.toString());
+            settings.setAliases(Map.of("res", directory.toString()));
+            PsiFile source = myFixture.configureByText("gbuffer.h", """
+                    #ifndef __cplusplus
+                    #include "$res$/shared/ut<caret>ils.h"
+                    #endif
+                    """);
+            assertFalse(source instanceof GLSLFile);
+
+            PsiElement target = GotoDeclarationAction.findTargetElement(
+                    getProject(), myFixture.getEditor(), myFixture.getCaretOffset());
+            assertTrue("Expected a header file, got " + target, target instanceof PsiFile);
+            assertEquals(header.toRealPath(), ((PsiFile) target).getVirtualFile().toNioPath().toRealPath());
+        } finally {
+            settings.setAliases(originalAliases);
+            FileUtil.delete(directory.toFile());
+        }
     }
 
     public void testCyclicIncludesDoNotReenterFilesDuringDeclarationWalk() {

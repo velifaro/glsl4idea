@@ -74,6 +74,9 @@ public class GLSLPreprocessorString extends LeafPsiElement {
             }
 
             String currentPath = unquotePath(getElement());
+            String aliasPath = GLSLIncludeResolver.rebindAliasPath(include.getProject(), currentPath, targetVirtualFile);
+            if (aliasPath != null) return replacePath(aliasPath);
+
             String newPath;
             if (currentPath.startsWith("/")) {
                 VirtualFile sourceRoot = GLSLIncludeResolver.sourceOrContentRoot(include.getProject(), currentVirtualFile);

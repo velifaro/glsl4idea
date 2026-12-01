@@ -1,5 +1,6 @@
 package glslplugin.lang.elements.preprocessor;
 
+import com.intellij.application.options.PathMacrosImpl;
 import com.intellij.lang.ASTNode;
 import com.intellij.openapi.roots.ProjectRootManager;
 import com.intellij.openapi.vfs.VirtualFile;
@@ -15,6 +16,7 @@ import glslplugin.cmake.GLSLCMakeIncludeDirectories;
 import glslplugin.lang.elements.GLSLElement;
 import glslplugin.lang.elements.GLSLTokenTypes;
 import glslplugin.lang.parser.GLSLFile;
+import glslplugin.settings.GLSLIncludeAliases;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -39,7 +41,9 @@ public class GLSLPreprocessorInclude extends GLSLPreprocessorDirective {
                 PsiModificationTracker.MODIFICATION_COUNT,
                 VirtualFileManager.VFS_STRUCTURE_MODIFICATIONS,
                 ProjectRootManager.getInstance(getProject()),
-                GLSLCMakeIncludeDirectories.getInstance(getProject()).getModificationTracker()
+                GLSLCMakeIncludeDirectories.getInstance(getProject()).getModificationTracker(),
+                GLSLIncludeAliases.getInstance(getProject()),
+                PathMacrosImpl.getInstanceEx()
         ));
     }
 
