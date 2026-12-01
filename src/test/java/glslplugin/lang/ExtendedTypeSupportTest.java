@@ -7,11 +7,15 @@ import com.intellij.psi.util.PsiTreeUtil;
 import glslplugin.LightGLSLTestCase;
 import glslplugin.lang.elements.GLSLTokenTypes;
 import glslplugin.lang.elements.declarations.GLSLDeclarator;
+import glslplugin.lang.elements.expressions.GLSLFieldSelectionExpression;
+import glslplugin.lang.elements.expressions.GLSLSubscriptExpression;
 import glslplugin.lang.elements.types.GLSLMatrixType;
+import glslplugin.lang.elements.types.GLSLPointerType;
 import glslplugin.lang.elements.types.GLSLScalarType;
 import glslplugin.lang.elements.types.GLSLType;
 import glslplugin.lang.elements.types.GLSLTypes;
 import glslplugin.lang.elements.types.GLSLVectorType;
+import glslplugin.lang.parser.GLSLFile;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -60,6 +64,81 @@ public class ExtendedTypeSupportTest extends LightGLSLTestCase {
         assertSame(GLSLScalarType.INT, GLSLTypes.getTypeFromName("int32_t"));
         assertSame(GLSLScalarType.UINT, GLSLTypes.getTypeFromName("uint32_t"));
         assertSame(GLSLMatrixType.getType(GLSLScalarType.FLOAT16, 2, 3), GLSLTypes.getTypeFromName("f16mat2x3"));
+    }
+
+    public void testBufferPointerDeclarationWithSharedHeader() {
+        var header = myFixture.addFileToProject("material.h", """
+                #ifndef __cplusplus
+                struct material_s { uint16_t albedo; uint16_t bump; };
+                #endif
+                """);
+        assertFalse(header instanceof GLSLFile);
+        myFixture.configureByText("material.frag", """
+                #version 440 core
+                #extension GL_NV_gpu_shader5 : enable
+                #extension GL_ARB_conservative_depth : enable
+                #extension GL_NV_shader_buffer_load : enable
+                #extension GL_NV_bindless_texture : enable
+                #extension GL_ARB_gpu_shader_fp64 : enable
+                #include "material.h"
+                uniform material_s* materials;
+                """);
+
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR));
+        var declaration = PsiTreeUtil.findChildOfType(myFixture.getFile(), GLSLDeclarator.class);
+        assertNotNull(declaration);
+        assertEquals("materials", declaration.getVariableName());
+        assertInstanceOf(declaration.getType(), GLSLPointerType.class);
+        assertEquals("material_s*", declaration.getType().getTypename());
+    }
+
+    public void testBufferPointerSubscriptAndMultiplication() {
+        myFixture.configureByText("pointer.frag", """
+                #version 440 core
+                #extension GL_NV_shader_buffer_load : enable
+                struct material_s { float weight; };
+                uniform material_s *materials;
+                void main() {
+                    float weight = materials[42].weight;
+                    weight * weight;
+                }
+                """);
+
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR));
+        var subscript = PsiTreeUtil.findChildOfType(myFixture.getFile(), GLSLSubscriptExpression.class);
+        assertNotNull(subscript);
+        assertEquals("material_s", subscript.getType().getTypename());
+    }
+
+    public void testBufferPointerArithmeticAndMacroFieldSelection() {
+        myFixture.addFileToProject("extensions.glsl", "#extension GL_NV_shader_buffer_load : require\n");
+        myFixture.addFileToProject("material.h", """
+                #ifndef __cplusplus
+                struct material_s { uint16_t albedo; };
+                #endif
+                """);
+        String shader = """
+                #version 440 core
+                #extension GL_NV_gpu_shader5 : enable
+                #include "material.h"
+                %s
+                in VertexData { flat uint material_idx; } fs_in;
+                uniform material_s* materials;
+                void main() {
+                    material_s* mptr = materials + fs_in.material_idx;
+                    #define MATERIAL mptr
+                    uint16_t albedo = MATERIAL->albedo;
+                }
+                """;
+
+        myFixture.configureByText("pointer-enabled.frag", shader.formatted("#include \"extensions.glsl\""));
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR));
+        var selections = PsiTreeUtil.findChildrenOfType(myFixture.getFile(), GLSLFieldSelectionExpression.class);
+        var arrow = selections.stream().filter(GLSLFieldSelectionExpression::isPointerSelection).findFirst().orElseThrow();
+        assertSame(GLSLScalarType.UINT16, arrow.getType());
+        assertNotNull(arrow.getReference());
+        assertEquals("albedo", arrow.getReference().resolve().getVariableName());
+
     }
 
     public void testExtendedBuiltinTypesAreLexedAndResolved() {

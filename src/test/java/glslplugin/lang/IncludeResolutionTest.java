@@ -186,10 +186,11 @@ public class IncludeResolutionTest extends LightGLSLTestCase {
         assertFalse(header instanceof GLSLFile);
         configureProjectShaderFile("surface.frag", """
                 #version 440 core
+                #extension GL_NV_shader_buffer_load : enable
                 #include "shared/material.h"
-                uniform material_<caret>s material;
+                uniform material_<caret>s* materials;
                 void main() {
-                    float sampled = sample_material(material.albedo);
+                    float sampled = sample_material(materials[0].albedo);
                 }
                 """);
 

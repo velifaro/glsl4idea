@@ -17,9 +17,10 @@ public class SubscriptBoundAnnotation extends Annotator<GLSLSubscriptExpression>
         GLSLExpression expression = expr.getArrayExpression();
         GLSLExpression subscript = expr.getSubscript();
         if (expression == null || subscript == null) return;
-        if (!expression.getType().isValidType() || !subscript.getType().isValidType()) return;
-
+        GLSLType expressionType = expression.getType();
         GLSLType type = subscript.getType();
+        if (!expressionType.isValidType() || !type.isValidType()) return;
+
         if (!GLSLScalarType.isIntegerScalar(type)) {
             holder.newAnnotation(HighlightSeverity.ERROR, "Subscript must be of an integer scalar type, found " + type.getTypename()).create();
             return;
@@ -27,8 +28,8 @@ public class SubscriptBoundAnnotation extends Annotator<GLSLSubscriptExpression>
 
         int dimension;
 
-        if (expression.getType() instanceof GLSLArrayType) {
-            dimension = ((GLSLArrayType) expression.getType()).getDimensions()[0];
+        if (expressionType instanceof GLSLArrayType array) {
+            dimension = array.getDimensions()[0];
 
             // Disabled, because constant value detection is not perfect yet
             if (!subscript.isConstantValue() && false) {
@@ -37,12 +38,15 @@ public class SubscriptBoundAnnotation extends Annotator<GLSLSubscriptExpression>
                     return;
                 }
             }
-        } else if (expression.getType() instanceof GLSLVectorType) {
-            dimension = ((GLSLVectorType) expression.getType()).getNumComponents();
-        } else if (expression.getType() instanceof GLSLMatrixType) {
-            dimension = ((GLSLMatrixType) expression.getType()).getNumColumns();
+        } else if (expressionType instanceof GLSLVectorType vector) {
+            dimension = vector.getNumComponents();
+        } else if (expressionType instanceof GLSLMatrixType matrix) {
+            dimension = matrix.getNumColumns();
+        } else if (expressionType instanceof GLSLPointerType) {
+            // A buffer pointer has no statically declared bounds.
+            return;
         } else {
-            holder.newAnnotation(HighlightSeverity.ERROR, "Subscripted expression must be of array, matrix or vector type").create();
+            holder.newAnnotation(HighlightSeverity.ERROR, "Subscripted expression must be of array, matrix, vector or pointer type").create();
             return;
         }
 

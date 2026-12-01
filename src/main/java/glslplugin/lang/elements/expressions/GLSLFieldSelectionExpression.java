@@ -27,12 +27,13 @@ import glslplugin.lang.elements.GLSLElement;
 import glslplugin.lang.elements.GLSLTokenTypes;
 import glslplugin.lang.elements.declarations.GLSLDeclarator;
 import glslplugin.lang.elements.declarations.GLSLStructDefinition;
-import glslplugin.lang.elements.declarations.GLSLStructMemberDeclaration;
 import glslplugin.lang.elements.reference.GLSLAbstractReference;
 import glslplugin.lang.elements.reference.GLSLBuiltInPsiUtilService;
 import glslplugin.lang.elements.reference.GLSLReferencableDeclaration;
 import glslplugin.lang.elements.reference.GLSLReferenceUtil;
 import glslplugin.lang.elements.reference.GLSLReferencingElement;
+import glslplugin.lang.elements.types.GLSLInterfaceBlockType;
+import glslplugin.lang.elements.types.GLSLPointerType;
 import glslplugin.lang.elements.types.GLSLScalarType;
 import glslplugin.lang.elements.types.GLSLStructType;
 import glslplugin.lang.elements.types.GLSLType;
@@ -43,6 +44,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.function.Function;
 
 /**
  * GLSLMemberOperator is ...
@@ -128,17 +130,17 @@ public class GLSLFieldSelectionExpression extends GLSLSelectionExpressionBase im
 
         public static final FieldReference[] EMPTY_ARRAY = new FieldReference[0];
         private final String fieldName;
-        private final GLSLStructDefinition fieldStruct;
+        private final Function<String, GLSLDeclarator> findField;
 
-        public FieldReference(@NotNull GLSLFieldSelectionExpression element, TextRange textRange, @NotNull String fieldName, @NotNull GLSLStructDefinition fieldStruct) {
+        public FieldReference(@NotNull GLSLFieldSelectionExpression element, TextRange textRange, @NotNull String fieldName, @NotNull Function<String, GLSLDeclarator> findField) {
             super(element, textRange);
             this.fieldName = fieldName;
-            this.fieldStruct = fieldStruct;
+            this.findField = findField;
         }
 
         @Override
         public @Nullable GLSLDeclarator resolve() {
-            return fieldStruct.getDeclarator(fieldName);
+            return findField.apply(fieldName);
         }
 
         @Override
@@ -175,11 +177,22 @@ public class GLSLFieldSelectionExpression extends GLSLSelectionExpressionBase im
         return (FieldReference[]) rawReference;
     }
 
+    public boolean isPointerSelection() {
+        return findChildByType(GLSLTokenTypes.DASH) != null;
+    }
+
+    public @NotNull GLSLType getFieldOwnerType() {
+        GLSLExpression expression = getLeftHandExpression();
+        if (expression == null) return GLSLTypes.UNKNOWN_TYPE;
+        GLSLType type = expression.getType();
+        if (!isPointerSelection()) return type;
+        return type instanceof GLSLPointerType pointer ? pointer.getIndexType() : GLSLTypes.UNKNOWN_TYPE;
+    }
+
     private Object getRawReference() {
-        GLSLExpression leftHandExpression = getLeftHandExpression();
         PsiElement memberIdentifier = getFieldIdentifier();
-        if (leftHandExpression == null || memberIdentifier == null) return null;
-        GLSLType leftHandType = leftHandExpression.getType();
+        if (memberIdentifier == null) return null;
+        GLSLType leftHandType = getFieldOwnerType();
         if (!leftHandType.isValidType()) return null;
 
         String fieldName = GLSLElement.text(memberIdentifier);
@@ -200,20 +213,23 @@ public class GLSLFieldSelectionExpression extends GLSLSelectionExpressionBase im
 
             if (fieldName.length() == 1) {
                 // No swizzle
-                return new FieldReference(this, baseRange, fieldName, fieldStruct);
+                return new FieldReference(this, baseRange, fieldName, fieldStruct::getDeclarator);
             } else {
                 // Swizzle
                 final FieldReference[] result = new FieldReference[fieldName.length()];
                 for (int i = 0; i < fieldName.length(); i++) {
                     final String swizzleFieldName = Character.toString(fieldName.charAt(i));
-                    result[i] = new FieldReference(this, new TextRange(baseRange.getStartOffset() + i, baseRange.getStartOffset() + i + 1), swizzleFieldName, fieldStruct);
+                    result[i] = new FieldReference(this, new TextRange(baseRange.getStartOffset() + i, baseRange.getStartOffset() + i + 1), swizzleFieldName, fieldStruct::getDeclarator);
                 }
                 return result;
             }
         }
 
-        if (leftHandType instanceof GLSLStructType) {
-            return new FieldReference(this, baseRange, fieldName, ((GLSLStructType) leftHandType).getDefinition());
+        if (leftHandType instanceof GLSLStructType struct) {
+            return new FieldReference(this, baseRange, fieldName, struct.getDefinition()::getDeclarator);
+        }
+        if (leftHandType instanceof GLSLInterfaceBlockType block) {
+            return new FieldReference(this, baseRange, fieldName, block.getDefinition()::getDeclarator);
         }
 
         return null;

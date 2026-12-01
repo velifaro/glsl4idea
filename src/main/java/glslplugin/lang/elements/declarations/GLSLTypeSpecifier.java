@@ -25,8 +25,10 @@ import com.intellij.psi.ResolveState;
 import com.intellij.psi.scope.PsiScopeProcessor;
 import com.intellij.psi.util.PsiTreeUtil;
 import glslplugin.lang.elements.GLSLElementImpl;
+import glslplugin.lang.elements.GLSLTokenTypes;
 import glslplugin.lang.elements.GLSLTypedElement;
 import glslplugin.lang.elements.types.GLSLArrayType;
+import glslplugin.lang.elements.types.GLSLPointerType;
 import glslplugin.lang.elements.types.GLSLType;
 import glslplugin.lang.elements.types.GLSLTypes;
 import org.jetbrains.annotations.NotNull;
@@ -51,7 +53,12 @@ public class GLSLTypeSpecifier extends GLSLElementImpl {
         GLSLTypedElement reference = findChildByClass(GLSLTypedElement.class);
         GLSLArraySpecifier[] arrayDimensions = findChildrenByClass(GLSLArraySpecifier.class);
         if (reference != null) {
-            final GLSLType type = reference.getType();
+            GLSLType type = reference.getType();
+            for (ASTNode child = getNode().getFirstChildNode(); child != null; child = child.getTreeNext()) {
+                if (child.getElementType() == GLSLTokenTypes.STAR) {
+                    type = new GLSLPointerType(type);
+                }
+            }
             if(arrayDimensions.length == 0){
                 //It is not an array type
                 return type;

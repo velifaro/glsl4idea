@@ -1,6 +1,7 @@
 package glslplugin.lang.elements.expressions.operator;
 
 import glslplugin.lang.elements.types.GLSLMatrixType;
+import glslplugin.lang.elements.types.GLSLPointerType;
 import glslplugin.lang.elements.types.GLSLScalarType;
 import glslplugin.lang.elements.types.GLSLType;
 import glslplugin.lang.elements.types.GLSLVectorType;
@@ -183,6 +184,13 @@ public class GLSLOperator {
         }
 
         protected GLSLType getResultTypeOther(GLSLType firstInput, GLSLType secondInput){
+            if (this == ADDITION || this == SUBTRACTION) {
+                if (firstInput instanceof GLSLPointerType && GLSLScalarType.isIntegerScalar(secondInput)) return firstInput;
+                if (this == ADDITION && secondInput instanceof GLSLPointerType && GLSLScalarType.isIntegerScalar(firstInput)) {
+                    return secondInput;
+                }
+            }
+
             //Only for + - and /
             //Two operands are matrices of exactly same size
             if(firstInput instanceof GLSLMatrixType first && secondInput instanceof GLSLMatrixType second){

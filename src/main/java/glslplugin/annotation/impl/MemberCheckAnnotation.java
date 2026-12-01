@@ -24,6 +24,7 @@ import com.intellij.lang.annotation.HighlightSeverity;
 import glslplugin.annotation.Annotator;
 import glslplugin.lang.elements.expressions.GLSLExpression;
 import glslplugin.lang.elements.expressions.GLSLFieldSelectionExpression;
+import glslplugin.lang.elements.types.GLSLPointerType;
 import glslplugin.lang.elements.types.GLSLStructType;
 import glslplugin.lang.elements.types.GLSLType;
 import org.jetbrains.annotations.NotNull;
@@ -33,8 +34,16 @@ public class MemberCheckAnnotation extends Annotator<GLSLFieldSelectionExpressio
         GLSLExpression leftHandExpression = expr.getLeftHandExpression();
         if(leftHandExpression == null)return;
 
-        GLSLType leftHandType = leftHandExpression.getType();
+        if (expr.isPointerSelection()) {
+            GLSLType operandType = leftHandExpression.getType();
+            if (operandType.isValidType() && !(operandType instanceof GLSLPointerType)) {
+                holder.newAnnotation(HighlightSeverity.ERROR, "The '->' operator requires a pointer.")
+                        .range(leftHandExpression).create();
+                return;
+            }
+        }
 
+        GLSLType leftHandType = expr.getFieldOwnerType();
         if (leftHandType instanceof GLSLStructType) {
             final String name = expr.getFieldName();
             if (name != null && !leftHandType.hasMember(name)) {

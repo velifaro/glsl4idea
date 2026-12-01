@@ -146,6 +146,7 @@ import static glslplugin.lang.elements.GLSLTokenTypes.RIGHT_BRACKET;
 import static glslplugin.lang.elements.GLSLTokenTypes.RIGHT_PAREN;
 import static glslplugin.lang.elements.GLSLTokenTypes.SEMICOLON;
 import static glslplugin.lang.elements.GLSLTokenTypes.SHARED_KEYWORD;
+import static glslplugin.lang.elements.GLSLTokenTypes.STAR;
 import static glslplugin.lang.elements.GLSLTokenTypes.STATEMENT_FIRST_SET;
 import static glslplugin.lang.elements.GLSLTokenTypes.STRUCT;
 import static glslplugin.lang.elements.GLSLTokenTypes.SUBROUTINE_KEYWORD;
@@ -468,9 +469,8 @@ public class GLSLParsing extends GLSLParsingBase {
                     //                           | VOID
                     //                           | parameter_declaration (',' parameter_declaration)*
 
-                    //noinspection StatementWithEmptyBody
-                    if (tryMatch(VOID_TYPE)) {
-                        // Do nothing.
+                    if (getTokenType() == VOID_TYPE && lookAhead(1) == RIGHT_PAREN) {
+                        advanceLexer();
                     } else if (getTokenType() != RIGHT_PAREN) {
                         do {
                             parseParameterDeclaration();
@@ -904,6 +904,8 @@ public class GLSLParsing extends GLSLParsingBase {
     }
 
     private boolean lookaheadConditionDeclaration(){
+        if (getTokenType() == IDENTIFIER && lookAhead(1) == STAR) return false;
+
         final Marker rollback = mark();
         try {
             if(!parseQualifiedTypeSpecifier()){
@@ -1093,6 +1095,9 @@ public class GLSLParsing extends GLSLParsingBase {
         //Precision statement is a type of declaration statement (GLSL 4.30)
         if(getTokenType() == PRECISION_KEYWORD)return true;
 
+        // Without a qualifier, a named type followed by '*' is ambiguous with multiplication.
+        boolean ambiguousPointer = getTokenType() == IDENTIFIER && lookAhead(1) == STAR;
+
         // they share type_specifier. So if found; look for the following identifier.
         Marker rollback = mark();
         try {
@@ -1101,6 +1106,10 @@ public class GLSLParsing extends GLSLParsingBase {
             }
             if (!parseTypeSpecifier()) {
                 return false;
+            }
+            if (ambiguousPointer) {
+                // An initializer distinguishes a named pointer declaration from a multiplication.
+                return tryMatch(IDENTIFIER) && getTokenType() == EQUAL;
             }
             //noinspection RedundantIfStatement
             if (tryMatch(IDENTIFIER) || tryMatch(SEMICOLON)) {
@@ -1363,6 +1372,11 @@ public class GLSLParsing extends GLSLParsingBase {
                 parseExpression();
                 match(RIGHT_BRACKET, "Missing ']' after subscript.");
                 mark.done(SUBSCRIPT_EXPRESSION);
+            } else if (getTokenType() == DASH && b.parent.rawLookup(1) == RIGHT_ANGLE) {
+                advanceLexer();
+                advanceLexer();
+                parseIdentifier();
+                mark.done(FIELD_SELECTION_EXPRESSION);
             } else if (tryMatch(DOT)) {
                 if (lookAheadFunctionCall(false)) {
                     parseFunctionCallImpl(true);
@@ -1556,6 +1570,12 @@ public class GLSLParsing extends GLSLParsingBase {
         if (!parseTypeSpecifierNoArray(onlyBuiltIn)) {
             mark.drop();
             return false;
+        }
+
+        if (!onlyBuiltIn) {
+            while (tryMatch(STAR)) {
+                // GL_NV_shader_buffer_load pointer type suffix.
+            }
         }
 
         if (getTokenType() == LEFT_BRACKET) {
