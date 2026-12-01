@@ -58,6 +58,7 @@ public class GLSLTokenTypes {
     public static final IElementType DVEC2_TYPE = new GLSLElementType("DVEC2_TYPE");
     public static final IElementType DVEC3_TYPE = new GLSLElementType("DVEC3_TYPE");
     public static final IElementType DVEC4_TYPE = new GLSLElementType("DVEC4_TYPE");
+    public static final IElementType F16MAT_TYPE = new GLSLElementType("F16MAT_TYPE");
     public static final IElementType F16VEC2_TYPE = new GLSLElementType("F16VEC2_TYPE");
     public static final IElementType F16VEC3_TYPE = new GLSLElementType("F16VEC3_TYPE");
     public static final IElementType F16VEC4_TYPE = new GLSLElementType("F16VEC4_TYPE");
@@ -272,6 +273,7 @@ public class GLSLTokenTypes {
             INT64_TYPE, I64VEC2_TYPE, I64VEC3_TYPE, I64VEC4_TYPE,
             UINT64_TYPE, U64VEC2_TYPE, U64VEC3_TYPE, U64VEC4_TYPE);
     private static final Map<String, IElementType> BUILTIN_TYPE_TOKENS = new HashMap<>();
+    private static final Map<String, String> BUILTIN_TYPE_ALIASES = new HashMap<>();
 
     public static final TokenSet PREPROCESSOR_DIRECTIVES = TokenSet.create(
             PREPROCESSOR_BEGIN,
@@ -315,6 +317,56 @@ public class GLSLTokenTypes {
         BUILTIN_TYPE_TOKENS.put("f16vec2", F16VEC2_TYPE);
         BUILTIN_TYPE_TOKENS.put("f16vec3", F16VEC3_TYPE);
         BUILTIN_TYPE_TOKENS.put("f16vec4", F16VEC4_TYPE);
+
+        registerTypeAlias("float32_t", "float", FLOAT_TYPE);
+        registerTypeAlias("float64_t", "double", DOUBLE_TYPE);
+        registerTypeAlias("int32_t", "int", INT_TYPE);
+        registerTypeAlias("uint32_t", "uint", UINT_TYPE);
+        registerVectorAliases("f32vec", "vec", VEC2_TYPE, VEC3_TYPE, VEC4_TYPE);
+        registerVectorAliases("f64vec", "dvec", DVEC2_TYPE, DVEC3_TYPE, DVEC4_TYPE);
+        registerVectorAliases("i32vec", "ivec", IVEC2_TYPE, IVEC3_TYPE, IVEC4_TYPE);
+        registerVectorAliases("u32vec", "uvec", UVEC2_TYPE, UVEC3_TYPE, UVEC4_TYPE);
+        registerMatrixAliases("f32mat", "mat", new IElementType[][]{
+                {MAT2X2_TYPE, MAT2X3_TYPE, MAT2X4_TYPE},
+                {MAT3X2_TYPE, MAT3X3_TYPE, MAT3X4_TYPE},
+                {MAT4X2_TYPE, MAT4X3_TYPE, MAT4X4_TYPE}
+        });
+        registerMatrixAliases("f64mat", "dmat", new IElementType[][]{
+                {DMAT2X2_TYPE, DMAT2X3_TYPE, DMAT2X4_TYPE},
+                {DMAT3X2_TYPE, DMAT3X3_TYPE, DMAT3X4_TYPE},
+                {DMAT4X2_TYPE, DMAT4X3_TYPE, DMAT4X4_TYPE}
+        });
+        for (int columns = 2; columns <= 4; columns++) {
+            BUILTIN_TYPE_TOKENS.put("f16mat" + columns, F16MAT_TYPE);
+            for (int rows = 2; rows <= 4; rows++) {
+                BUILTIN_TYPE_TOKENS.put("f16mat" + columns + "x" + rows, F16MAT_TYPE);
+            }
+        }
+    }
+
+    private static void registerTypeAlias(String alias, String canonicalName, IElementType token) {
+        BUILTIN_TYPE_ALIASES.put(alias, canonicalName);
+        BUILTIN_TYPE_TOKENS.put(alias, token);
+    }
+
+    private static void registerVectorAliases(String aliasPrefix, String canonicalPrefix, IElementType... tokens) {
+        for (int size = 2; size <= 4; size++) {
+            registerTypeAlias(aliasPrefix + size, canonicalPrefix + size, tokens[size - 2]);
+        }
+    }
+
+    private static void registerMatrixAliases(String aliasPrefix, String canonicalPrefix, IElementType[][] tokens) {
+        for (int columns = 2; columns <= 4; columns++) {
+            for (int rows = 2; rows <= 4; rows++) {
+                String dimensions = columns + "x" + rows;
+                registerTypeAlias(aliasPrefix + dimensions, canonicalPrefix + dimensions, tokens[columns - 2][rows - 2]);
+            }
+            registerTypeAlias(aliasPrefix + columns, canonicalPrefix + columns, tokens[columns - 2][columns - 2]);
+        }
+    }
+
+    public static String getCanonicalBuiltinTypeName(String name) {
+        return BUILTIN_TYPE_ALIASES.getOrDefault(name, name);
     }
 
     public static IElementType getBuiltinTypeToken(String name) {
@@ -324,7 +376,7 @@ public class GLSLTokenTypes {
     public static final TokenSet BOOL_TYPE_SPECIFIER_NONARRAY = TokenSet.create(BOOL_TYPE, BVEC2_TYPE, BVEC3_TYPE, BVEC4_TYPE);
 
     public static final TokenSet MATRIX_TYPE_SPECIFIER_NONARRAY = TokenSet.create(
-            MAT2_TYPE, MAT3_TYPE, MAT4_TYPE,
+            F16MAT_TYPE, MAT2_TYPE, MAT3_TYPE, MAT4_TYPE,
             MAT2X2_TYPE, MAT2X3_TYPE, MAT2X4_TYPE,
             MAT3X2_TYPE, MAT3X3_TYPE, MAT3X4_TYPE,
             MAT4X2_TYPE, MAT4X3_TYPE, MAT4X4_TYPE,

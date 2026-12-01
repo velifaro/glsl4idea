@@ -1,11 +1,13 @@
 package glslplugin.lang;
 
+import com.intellij.lang.annotation.HighlightSeverity;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.tree.IElementType;
 import com.intellij.psi.util.PsiTreeUtil;
 import glslplugin.LightGLSLTestCase;
 import glslplugin.lang.elements.GLSLTokenTypes;
 import glslplugin.lang.elements.declarations.GLSLDeclarator;
+import glslplugin.lang.elements.types.GLSLMatrixType;
 import glslplugin.lang.elements.types.GLSLScalarType;
 import glslplugin.lang.elements.types.GLSLType;
 import glslplugin.lang.elements.types.GLSLTypes;
@@ -28,6 +30,36 @@ public class ExtendedTypeSupportTest extends LightGLSLTestCase {
             this.expectedType = expectedType;
             this.variableName = variableName;
         }
+    }
+
+    public void testExplicitArithmeticTypeAliasesInConstructorsAndAssignments() {
+        myFixture.addFileToProject("extensions.glsl",
+                "#extension GL_EXT_shader_explicit_arithmetic_types : require\n");
+        myFixture.configureByText("explicit.frag", """
+                #version 450
+                #include "extensions.glsl"
+
+                void main() {
+                    f32vec2 ndc_xy = vec2(0.0);
+                    float32_t opaque_depth_f = 0.5;
+                    vec4 position = vec4(ndc_xy, opaque_depth_f, 1.0);
+                    f32vec4 same_position = position;
+                    i32vec2 signed_pair = ivec2(1);
+                    uvec2 unsigned_pair = u32vec2(signed_pair);
+                    f32mat2x3 transform = mat2x3(1.0);
+                    dmat2 transform64 = f64mat2(1.0);
+                    f16mat2x3 transform16 = f16mat2x3(transform);
+                    f16vec3 column = transform16[0];
+                }
+                """);
+
+        var errors = myFixture.doHighlighting(HighlightSeverity.ERROR);
+        assertEmpty(errors);
+        assertSame(GLSLScalarType.FLOAT, GLSLTypes.getTypeFromName("float32_t"));
+        assertSame(GLSLScalarType.DOUBLE, GLSLTypes.getTypeFromName("float64_t"));
+        assertSame(GLSLScalarType.INT, GLSLTypes.getTypeFromName("int32_t"));
+        assertSame(GLSLScalarType.UINT, GLSLTypes.getTypeFromName("uint32_t"));
+        assertSame(GLSLMatrixType.getType(GLSLScalarType.FLOAT16, 2, 3), GLSLTypes.getTypeFromName("f16mat2x3"));
     }
 
     public void testExtendedBuiltinTypesAreLexedAndResolved() {

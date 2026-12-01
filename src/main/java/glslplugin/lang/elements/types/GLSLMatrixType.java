@@ -40,6 +40,7 @@ public class GLSLMatrixType extends GLSLType {
     //region Static
 
     private enum BaseType {
+        FLOAT16(GLSLScalarType.FLOAT16, "f16mat"),
         FLOAT(GLSLScalarType.FLOAT, "mat"),
         DOUBLE(GLSLScalarType.DOUBLE, "dmat");
 

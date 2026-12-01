@@ -22,6 +22,7 @@ package glslplugin.lang.elements.types;
 import com.intellij.codeInsight.lookup.LookupElement;
 import com.intellij.codeInsight.lookup.LookupElementBuilder;
 import com.intellij.codeInsight.lookup.LookupItem;
+import glslplugin.lang.elements.GLSLTokenTypes;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
@@ -146,7 +147,7 @@ public class GLSLTypes {
     }
 
     public static GLSLType getTypeFromName(String name) {
-        return namesToTypes.get(name);
+        return namesToTypes.get(GLSLTokenTypes.getCanonicalBuiltinTypeName(name));
     }
 
     public static List<GLSLType> builtinTypes() {
