@@ -52,7 +52,10 @@ public final class GLSLIncludeAliases implements PersistentStateComponent<GLSLIn
     }
 
     public void setBuildMacrosEnabled(boolean enabled) {
-        buildMacrosEnabled = enabled;
+        if (buildMacrosEnabled != enabled) {
+            buildMacrosEnabled = enabled;
+            modificationTracker.incModificationCount();
+        }
     }
 
     @Override

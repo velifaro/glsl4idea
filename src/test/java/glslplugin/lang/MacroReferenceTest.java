@@ -101,15 +101,24 @@ public class MacroReferenceTest extends LightGLSLTestCase {
             assertNotNull(option);
             option.setSelected(true);
             assertTrue(configurable.isModified());
+            long beforeEnable = settings.getModificationCount();
             configurable.apply();
+            assertTrue(settings.getModificationCount() > beforeEnable);
+            assertFalse(configurable.isModified());
 
             assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR));
             var state = XmlSerializer.deserialize(XmlSerializer.serialize(settings.getState()), GLSLIncludeAliases.Settings.class);
             assertTrue(state.buildMacrosEnabled);
 
             option.setSelected(false);
+            long beforeDisable = settings.getModificationCount();
             configurable.apply();
+            assertTrue(settings.getModificationCount() > beforeDisable);
             assertEquals(3, myFixture.doHighlighting(HighlightSeverity.ERROR).size());
+
+            settings.loadState(state);
+            configurable.reset();
+            assertTrue(option.isSelected());
         } finally {
             configurable.disposeUIResources();
             settings.setBuildMacrosEnabled(original);
