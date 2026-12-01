@@ -63,9 +63,9 @@ public class GLSLDefineDirective extends GLSLPreprocessorDirective implements GL
             }
             if (prev instanceof GLSLPreprocessorInclude include) {
                 MacroLookupResult includedResult = findActiveDefinitionAtEnd(
-                    include.includedFile(),
-                    tokenName,
-                    visitedIncludedFiles
+                        include.includedGLSLFile(),
+                        tokenName,
+                        visitedIncludedFiles
                 );
                 if (includedResult.isTerminal()) {
                     return includedResult;

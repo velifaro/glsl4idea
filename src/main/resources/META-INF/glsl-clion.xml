@@ -1,0 +1,3 @@
+<idea-plugin>
+    <!-- Marker for optional CLion integration: makes CLion CMake classes visible to GLSLCMakeIncludeDirectories -->
+</idea-plugin>

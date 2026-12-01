@@ -76,11 +76,7 @@ public class GLSLPreprocessorString extends LeafPsiElement {
             String currentPath = unquotePath(getElement());
             String newPath;
             if (currentPath.startsWith("/")) {
-                ProjectFileIndex fileIndex = ProjectRootManager.getInstance(include.getProject()).getFileIndex();
-                VirtualFile sourceRoot = fileIndex.getSourceRootForFile(currentVirtualFile);
-                if (sourceRoot == null) {
-                    sourceRoot = fileIndex.getContentRootForFile(currentVirtualFile);
-                }
+                VirtualFile sourceRoot = GLSLIncludeResolver.sourceOrContentRoot(include.getProject(), currentVirtualFile);
                 if (sourceRoot == null) {
                     throw new IncorrectOperationException("Cannot find source root");
                 }
@@ -95,7 +91,8 @@ public class GLSLPreprocessorString extends LeafPsiElement {
                 if (currentDir == null) {
                     throw new IncorrectOperationException("Cannot find current directory");
                 }
-                newPath = computeRelativePath(currentDir, targetVirtualFile);
+                String includePath = GLSLIncludeResolver.computeIncludePath(include.getProject(), currentVirtualFile, targetVirtualFile);
+                newPath = includePath != null ? includePath : computeRelativePath(currentDir, targetVirtualFile);
             }
 
             return replacePath(newPath);

@@ -28,6 +28,7 @@
 
     <depends>com.intellij.modules.platform</depends>
     <depends>com.intellij.modules.lang</depends>
+    <depends optional="true" config-file="glsl-clion.xml">com.intellij.modules.clion</depends>
 
     <change-notes><![CDATA[
         <i>Many thanks to Luna5ama for contributing almost all of these great features and improvements!</i>
