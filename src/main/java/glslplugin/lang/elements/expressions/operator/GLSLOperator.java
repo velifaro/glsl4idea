@@ -665,43 +665,30 @@ public class GLSLOperator {
         @NotNull
         @Override
         public GLSLType getResultType(GLSLType firstInput, GLSLType secondInput) {
-            if(!firstInput.isValidType() || !secondInput.isValidType())return UNKNOWN_TYPE;
-
-            if(firstInput instanceof GLSLMatrixType || secondInput instanceof GLSLMatrixType){
-                //Operates only on scalars and vectors
+            if (!(firstInput instanceof GLSLScalarType || firstInput instanceof GLSLVectorType)
+                    || !(secondInput instanceof GLSLScalarType || secondInput instanceof GLSLVectorType)) {
                 return UNKNOWN_TYPE;
             }
             GLSLType firstBaseType = firstInput.getBaseType();
             GLSLType secondBaseType = secondInput.getBaseType();
-
-            if(firstBaseType != secondBaseType){
-                //Fundamental types must match (even "(un)signed-ness")
+            if (!GLSLScalarType.isIntegerScalar(firstBaseType) || !GLSLScalarType.isIntegerScalar(secondBaseType)) {
                 return UNKNOWN_TYPE;
             }
-            if(!GLSLScalarType.isIntegerScalar(firstBaseType) || !GLSLScalarType.isIntegerScalar(secondBaseType)){
-                //Operates only on integer scalars and vectors
+            if (firstInput instanceof GLSLVectorType first && secondInput instanceof GLSLVectorType second
+                    && first.getNumComponents() != second.getNumComponents()) {
                 return UNKNOWN_TYPE;
             }
 
-            if(firstInput instanceof GLSLVectorType && secondInput instanceof GLSLVectorType){
-                if(((GLSLVectorType)firstInput).getNumComponents() != ((GLSLVectorType)secondInput).getNumComponents()){
-                    //Vectors must have the same size
-                    return UNKNOWN_TYPE;
-                }
+            GLSLType baseType = GLSLType.unifyTypes(firstBaseType, secondBaseType);
+            if (!(baseType instanceof GLSLScalarType scalar)) return UNKNOWN_TYPE;
 
-                //Both are vectors
-                return firstInput;
+            if (firstInput instanceof GLSLVectorType vector) {
+                return GLSLVectorType.getType(scalar, vector.getNumComponents());
             }
-            //First is vector
-            if(firstInput instanceof GLSLVectorType){
-                return firstInput;
+            if (secondInput instanceof GLSLVectorType vector) {
+                return GLSLVectorType.getType(scalar, vector.getNumComponents());
             }
-            //Second is vector
-            if(secondInput instanceof GLSLVectorType){
-                return secondInput;
-            }
-            //Both are scalars
-            return firstBaseType;
+            return scalar;
         }
 
         @Nullable

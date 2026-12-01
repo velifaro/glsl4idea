@@ -7,6 +7,7 @@ import com.intellij.psi.util.PsiTreeUtil;
 import glslplugin.LightGLSLTestCase;
 import glslplugin.lang.elements.GLSLTokenTypes;
 import glslplugin.lang.elements.declarations.GLSLDeclarator;
+import glslplugin.lang.elements.expressions.GLSLBinaryOperatorExpression;
 import glslplugin.lang.elements.expressions.GLSLFieldSelectionExpression;
 import glslplugin.lang.elements.expressions.GLSLSubscriptExpression;
 import glslplugin.lang.elements.types.GLSLMatrixType;
@@ -191,6 +192,33 @@ public class ExtendedTypeSupportTest extends LightGLSLTestCase {
                 #extension GL_EXT_control_flow_attributes : require
                 """));
         assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR));
+    }
+
+    public void testBitwiseOperatorsConvertSignedAndUnsignedIntegers() {
+        myFixture.configureByText("bitwise.frag", """
+                #version 440 core
+                #extension GL_NV_shader_buffer_load : enable
+                #extension GL_NV_gpu_shader5 : enable
+                struct material_s { uint packed_normal_opacity_BRDFindex; };
+                uniform material_s* mptr;
+                #define MATERIAL mptr
+                void main() {
+                    const uint16_t normal_handle = uint16_t(MATERIAL->packed_normal_opacity_BRDFindex & 0xFFFF);
+                    uvec3 masked = ivec3(1) | 2u;
+                    uvec3 flags = uvec3(3u) ^ ivec3(1);
+                    uvec2 invalid = uvec2(1u) & ivec3(1);
+                }
+                """);
+
+        var errors = myFixture.doHighlighting(HighlightSeverity.ERROR);
+        assertEquals(errors.toString(), 1, errors.size());
+        assertTrue(errors.get(0).getDescription().contains("'uvec2' and 'ivec3'"));
+
+        var operations = PsiTreeUtil.findChildrenOfType(myFixture.getFile(), GLSLBinaryOperatorExpression.class);
+        var mask = operations.stream().filter(operation -> operation.getText().contains("0xFFFF")).findFirst().orElseThrow();
+        assertSame(GLSLScalarType.UINT, mask.getType());
+        assertSame(GLSLVectorType.getType(GLSLScalarType.UINT, 3),
+                operations.stream().filter(operation -> operation.getText().contains(" | ")).findFirst().orElseThrow().getType());
     }
 
     public void testExtendedBuiltinTypesAreLexedAndResolved() {
